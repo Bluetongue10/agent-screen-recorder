@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="mockup-size" content="1280x800">
+<title>Recording in Walkthrough mode, draw mode on</title>
+<link rel="stylesheet" href="system.css">
+<style>
+	.desk { position: relative; width: 1280px; height: 800px; overflow: hidden; }
+	.live { position: absolute; inset: 0; box-shadow: inset 0 0 0 2px var(--rec); pointer-events: none; }
+
+	.browser { position: absolute; left: 112px; top: 92px; width: 888px; height: 560px; background: #FFFFFF; border: 1px solid rgba(14,16,18,.38); border-radius: 10px; overflow: hidden; box-shadow: var(--shadow-float); }
+	.chrome { height: 40px; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 12px; background: #EBEBE6; border-bottom: 1px solid #D8D8D1; color: #4A4E54; }
+	.chrome .nb { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 6px; }
+	.chrome .nb.dim { color: #A9ADB2; }
+	.url { flex: 1; height: 26px; margin: 0 72px 0 10px; display: flex; align-items: center; gap: 8px; padding: 0 10px; background: #FFFFFF; border: 1px solid #D8D8D1; border-radius: 7px; font-size: 12.5px; color: #8A8F96; white-space: nowrap; }
+	.url b { font-weight: 500; color: #1A1C1F; }
+	.chrome .wc { display: flex; gap: 2px; color: #4A4E54; }
+
+	.page { position: absolute; left: 0; right: 0; top: 40px; bottom: 0; background: #FFFFFF; color: #16181B; }
+	.hdr { position: absolute; left: 0; right: 0; top: 0; height: 60px; border-bottom: 1px solid #ECECE7; }
+	.brand { position: absolute; left: 24px; top: 18px; display: flex; align-items: center; gap: 7px; font-size: 21px; font-weight: 700; letter-spacing: -.05em; line-height: 24px; }
+	.nav { position: absolute; left: 124px; top: 21px; display: flex; gap: 22px; font-size: 13.5px; color: #2A2D31; line-height: 18px; }
+	.search { position: absolute; left: 456px; top: 12px; width: 378px; height: 36px; display: flex; align-items: center; gap: 9px; padding: 0 14px; background: #F2F2EE; border: 1px solid #E0E0D9; border-radius: 18px; font-size: 13px; color: #7A7F86; white-space: nowrap; overflow: hidden; }
+	.search .slash { position: absolute; right: 9px; top: 7px; width: 20px; height: 20px; border: 1px solid #D3D3CC; border-radius: 5px; background: #FFFFFF; font-family: var(--f-mono); font-size: 11px; display: grid; place-items: center; color: #8A8F96; }
+	.login { position: absolute; left: 758px; top: 13px; width: 106px; height: 34px; display: flex; align-items: center; justify-content: center; gap: 8px; background: #16181B; color: #FFFFFF; border-radius: 17px; font-size: 13.5px; font-weight: 600; }
+
+	.steps { position: absolute; left: 24px; top: 82px; display: flex; align-items: center; gap: 10px; font-size: 12px; color: #9A9EA4; }
+	.steps .on { color: #16181B; font-weight: 600; }
+	.steps .done { color: #575C63; }
+	.steps .chev { color: #C6C8CB; }
+
+	.signin { position: absolute; left: 24px; top: 110px; width: 384px; }
+	.signin h2 { font-size: 28px; font-weight: 650; letter-spacing: -.035em; line-height: 32px; }
+	.signin .sub { margin-top: 6px; font-size: 13.5px; color: #575C63; line-height: 18px; }
+	.fl { margin-top: 16px; }
+	.fl label { display: block; font-size: 12px; font-weight: 550; color: #2A2D31; line-height: 16px; margin-bottom: 6px; }
+	.inp { height: 40px; display: flex; align-items: center; padding: 0 12px; border: 1px solid #CFCFC8; border-radius: 8px; font-size: 14px; color: #16181B; }
+	.inp .pw { letter-spacing: .14em; font-size: 15px; }
+	.inp .show { margin-left: auto; font-size: 12.5px; color: #575C63; font-weight: 550; }
+	.err { margin-top: 14px; height: 18px; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 550; color: #C4232E; }
+	.act { margin-top: 16px; display: flex; align-items: center; gap: 20px; }
+	.go { width: 200px; height: 40px; display: grid; place-items: center; background: #16181B; color: #FFFFFF; border-radius: 8px; font-size: 14px; font-weight: 600; }
+	.forgot { font-size: 13px; color: #575C63; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: #C6C8CB; }
+	.guest { margin-top: 44px; padding-top: 18px; border-top: 1px solid #ECECE7; font-size: 13px; color: #575C63; }
+	.guest b { color: #16181B; font-weight: 600; }
+
+	.summary { position: absolute; left: 488px; top: 110px; width: 376px; padding: 20px; background: #F7F7F4; border: 1px solid #E6E6E0; border-radius: 12px; }
+	.summary .t { display: flex; justify-content: space-between; align-items: baseline; height: 20px; }
+	.summary .t b { font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
+	.summary .t span { font-size: 12.5px; color: #8A8F96; }
+	.item { display: flex; align-items: center; gap: 12px; height: 44px; margin-top: 8px; }
+	.items { margin-top: 8px; }
+	.thumb { width: 44px; height: 44px; border-radius: 8px; flex: none; position: relative; overflow: hidden; }
+	.item .nm { font-size: 13.5px; font-weight: 550; line-height: 18px; }
+	.item .vr { font-size: 12px; color: #8A8F96; line-height: 16px; }
+	.item .pr { margin-left: auto; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+	.rule { height: 1px; background: #E3E3DD; margin: 16px 0 12px; }
+	.row { display: flex; justify-content: space-between; height: 24px; align-items: center; font-size: 13px; color: #575C63; font-variant-numeric: tabular-nums; }
+	.total { display: flex; justify-content: space-between; align-items: center; height: 30px; }
+	.total .l { font-size: 15px; font-weight: 650; }
+	.total .l span { font-size: 11.5px; font-weight: 500; color: #8A8F96; margin-left: 6px; }
+	.total .v { font-size: 22px; font-weight: 650; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+
+	.ink { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; overflow: visible; pointer-events: none; }
+	.hl { mix-blend-mode: multiply; }
+	.drag { position: absolute; border: 2px dashed var(--ink-coral); border-radius: 3px; background: rgba(255,81,77,.04); }
+	.xhair { position: absolute; width: 25px; height: 25px; }
+	.size { position: absolute; height: 20px; padding: 0 7px; display: flex; align-items: center; background: rgba(10,11,13,.94); border: 1px solid #2C3035; border-radius: 5px; color: #FFFFFF; font-family: var(--f-mono); font-size: 10.5px; letter-spacing: .02em; white-space: nowrap; }
+
+	.cap { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); }
+	.cap .mic { display: flex; align-items: center; gap: 8px; color: #9DA2A9; }
+	.cap .btns { display: flex; gap: 4px; }
+	.cap .cbtn.flag { position: relative; }
+
+	.tb { position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%); }
+	.tb .swatch { display: grid; place-items: center; font-family: var(--f-mono); font-size: 9.5px; font-weight: 600; color: rgba(14,16,18,.62); }
+	.tb .esc { display: flex; align-items: center; gap: 8px; padding: 0 10px 0 6px; font-family: var(--f-mono); font-size: 11px; color: #7E848C; white-space: nowrap; }
+
+	.note { position: absolute; top: 16px; right: 16px; width: 228px; }
+	.note .titlebar { gap: 8px; padding: 0 8px 0 9px; }
+	.note .body { font-size: 11.5px; padding: 9px 11px 10px; }
+</style>
+</head>
+<body>
+<div class="desk clouds">
+
+	<div class="browser">
+		<div class="chrome">
+			<span class="nb"><svg width="12" height="12" viewBox="0 0 12 12" shape-rendering="crispEdges" fill="currentColor"><path d="M2 5h9v2H2zM3 4h2v1H3zM4 3h2v1H4zM3 7h2v1H3zM4 8h2v1H4z"/></svg></span>
+			<span class="nb dim"><svg width="12" height="12" viewBox="0 0 12 12" shape-rendering="crispEdges" fill="currentColor"><path d="M1 5h9v2H1zM7 4h2v1H7zM6 3h2v1H6zM7 7h2v1H7zM6 8h2v1H6z"/></svg></span>
+			<span class="nb"><svg width="12" height="12" viewBox="0 0 12 12" shape-rendering="crispEdges" fill="currentColor"><path d="M4 1h4v1H4zM2 2h2v1H2zM1 3h2v6H1zM2 9h2v1H2zM4 10h4v1H4zM8 9h2v1H8zM9 7h2v2H9zM8 2h3v1H8zM10 3h1v2h-1zM8 4h3v1H8z"/></svg></span>
+			<div class="url">
+				<svg width="10" height="12" viewBox="0 0 10 12" shape-rendering="crispEdges" fill="currentColor"><path d="M3 1h4v1H3zM2 2h1v3H2zM7 2h1v3H7zM1 5h8v6H1z"/></svg>
+				<span><b>acme.shop</b>/checkout/sign-in</span>
+			</div>
+			<span class="wc">
+				<span class="nb"><svg width="12" height="12" viewBox="0 0 12 12" shape-rendering="crispEdges" fill="currentColor"><path d="M2 8h8v1H2z"/></svg></span>
+				<span class="nb"><svg width="12" height="12" viewBox="0 0 12 12" shape-rendering="crispEdges" fill="currentColor"><path d="M2 2h8v1H2zM2 9h8v1H2zM2 3h1v6H2zM9 3h1v6H9z"/></svg></span>
+				<span class="nb"><svg width="12" height="12" viewBox="0 0 12 12" shape-rendering="crispEdges" fill="none" stroke="currentColor"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></span>
+			</span>
+		</div>
+
+		<div class="page">
+			<div class="hdr">
+				<div class="brand"><svg width="18" height="18" viewBox="0 0 18 18" shape-rendering="crispEdges" fill="#16181B"><path d="M8 1h2v2h1v3h1v3h1v3h1v3h2v2H1v-2h2v-3h1V9h1V6h1V3h2z"/><path fill="#FFFFFF" d="M8 9h2v2h1v3H7v-3h1z"/></svg>acme</div>
+				<div class="nav"><span>Shop</span><span>New in</span><span>Kitchen</span><span>Journal</span></div>
+				<div class="search">
+					<svg width="12" height="12" viewBox="0 0 12 12" shape-rendering="crispEdges" fill="#575C63"><path d="M3 1h4v1H3zM2 2h1v1H2zM7 2h1v1H7zM1 3h1v4H1zM8 3h1v4H8zM2 7h1v1H2zM7 7h1v1H7zM3 8h4v1H3zM8 8h1v1H8zM9 8h1v2H9zM10 9h1v2h-1zM8 9h1v1H8z"/></svg>
+					<span>Search 2,400 mugs, aprons, kettles and more</span>
+					<span class="slash">/</span>
+				</div>
+				<div class="login"><span class="i i-user"></span>Log in</div>
+			</div>
+
+			<div class="steps"><span class="done">Cart</span><span class="chev">/</span><span class="on">Sign in</span><span class="chev">/</span><span>Shipping</span><span class="chev">/</span><span>Payment</span></div>
+
+			<div class="signin">
+				<h2>Sign in to check out</h2>
+				<div class="sub">Use the email you ordered with before.</div>
+				<div class="fl"><label>Email</label><div class="inp">maya@fieldnotes.co</div></div>
+				<div class="fl"><label>Password</label><div class="inp"><span class="pw">••••••••••</span><span class="show">Show</span></div></div>
+				<div class="err"><svg width="12" height="12" viewBox="0 0 12 12" shape-rendering="crispEdges"><path fill="#C4232E" d="M4 1h4v1h2v2h1v4h-1v2H8v1H4v-1H2V8H1V4h1V2h2z"/><path fill="#FFFFFF" d="M5 3h2v4H5zM5 8h2v1H5z"/></svg>Something went wrong. Try again.</div>
+				<div class="act"><div class="go">Sign in</div><span class="forgot">Forgot password?</span></div>
+				<div class="guest">New to Acme? <b>Continue as guest</b></div>
+			</div>
+
+			<div class="summary">
+				<div class="t"><b>Order summary</b><span>3 items</span></div>
+				<div class="items">
+					<div class="item"><div class="thumb" style="background:#E8D9C2"><i style="position:absolute;left:13px;top:13px;width:16px;height:19px;background:#F6EEE2;border-radius:2px 2px 4px 4px"></i><i style="position:absolute;left:29px;top:17px;width:5px;height:9px;border:2px solid #F6EEE2;border-left:0"></i></div><div><div class="nm">Ceramic mug, sand</div><div class="vr">Qty 2</div></div><span class="pr">$56.00</span></div>
+					<div class="item"><div class="thumb" style="background:#A7AF86"><i style="position:absolute;left:12px;top:9px;width:20px;height:27px;background:#C8CDAA;border-radius:3px 3px 1px 1px"></i></div><div><div class="nm">Linen apron, olive</div><div class="vr">One size</div></div><span class="pr">$64.00</span></div>
+					<div class="item"><div class="thumb" style="background:#ECE6D9"><i style="position:absolute;left:11px;top:12px;width:22px;height:20px;background:#FFFFFF;clip-path:polygon(0 0,100% 0,72% 100%,28% 100%)"></i></div><div><div class="nm">Paper filters, 100</div><div class="vr">Size 02</div></div><span class="pr">$20.00</span></div>
+				</div>
+				<div class="rule"></div>
+				<div class="row"><span>Subtotal</span><span>$140.00</span></div>
+				<div class="row"><span>Shipping</span><span>$8.00</span></div>
+				<div class="rule"></div>
+				<div class="total"><span class="l">Total<span>USD</span></span><span class="v">$148.00</span></div>
+			</div>
+		</div>
+	</div>
+
+	<svg class="ink hl" viewBox="0 0 1280 800"><path d="M133 482 C 200 481, 290 480, 369 477" stroke="rgba(255,197,61,.62)" stroke-width="14" stroke-linecap="round" fill="none"/></svg>
+
+	<div class="ink-box" style="left:560px;top:137px;width:426px;height:52px"></div>
+	<svg class="ink" viewBox="0 0 1280 800" fill="none" stroke="var(--ink-coral)" stroke-linecap="round" stroke-linejoin="round">
+		<path d="M1176 330 C 1160 238, 1094 170, 1009 163" stroke-width="4"/>
+		<path d="M990 161 L1009 152.5 L1007.5 171.5 Z" stroke-width="4" fill="var(--ink-coral)"/>
+		<path d="M961 574 C 940 592, 874 590, 861 567 C 848 544, 884 534, 921 535 C 958 536, 977 549, 968 565 C 961 577, 944 583, 927 584" stroke-width="3"/>
+	</svg>
+
+	<div class="drag" style="left:131px;top:499px;width:212px;height:48px"></div>
+	<svg class="xhair" style="left:331px;top:535px" viewBox="0 0 25 25" shape-rendering="crispEdges"><path fill="#FFFFFF" d="M11 0h3v10h-3zM11 15h3v10h-3zM0 11h10v3H0zM15 11h10v3H15zM11 11h3v3h-3z"/><path fill="#0E1012" d="M12 1h1v8h-1zM12 16h1v8h-1zM1 12h8v1H1zM16 12h8v1h-8zM12 12h1v1h-1z"/></svg>
+	<div class="size" style="left:353px;top:555px">212 × 48</div>
+
+	<div class="cap capsule dark">
+		<span class="i i-rec recdot"></span>
+		<span class="time">00:42</span>
+		<span class="mode">WALKTHROUGH</span>
+		<span class="vr"></span>
+		<span class="mic"><span class="i i-mic"></span><span class="meter"><b class="on"></b><b class="on"></b><b class="on"></b><b class="on"></b><b class="on"></b><b class="on"></b><b class="hot"></b><b></b><b></b><b></b></span></span>
+		<span class="vr"></span>
+		<span class="btns">
+			<span class="cbtn on"><span class="i i-pen"></span></span>
+			<span class="cbtn flag"><span class="i i-flag"></span></span>
+			<span class="cbtn"><span class="i i-pause"></span></span>
+			<span class="cbtn stop"><span class="i i-stop"></span></span>
+		</span>
+	</div>
+
+	<div class="tb toolbar dark">
+		<span class="tool"><span class="i i-pen"></span><span class="key">P</span></span>
+		<span class="tool"><span class="i i-highlighter"></span><span class="key">H</span></span>
+		<span class="tool on"><span class="i i-box"></span><span class="key">B</span></span>
+		<span class="tool"><span class="i i-arrow"></span><span class="key">A</span></span>
+		<span class="tool"><span class="i i-spotlight"></span><span class="key">S</span></span>
+		<span class="vr"></span>
+		<span class="swatch on" style="background:var(--ink-coral)">1</span>
+		<span class="swatch" style="background:var(--ink-amber)">2</span>
+		<span class="swatch" style="background:var(--ink-cyan)">3</span>
+		<span class="vr"></span>
+		<span class="tool"><span class="i i-undo"></span></span>
+		<span class="tool"><span class="i i-trash"></span></span>
+		<span class="vr"></span>
+		<span class="esc"><span class="kbd">Esc</span>done</span>
+	</div>
+
+	<div class="note retro">
+		<div class="titlebar"><span class="i i-pen"></span><span>draw mode</span><span class="grow"></span><span class="ctl"><i></i></span></div>
+		<div class="body">Pointer captured. Each mark is saved with the time you drew it. Esc to finish.</div>
+	</div>
+
+	<div class="live"></div>
+</div>
+</body>
+</html>

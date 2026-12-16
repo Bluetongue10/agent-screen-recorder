@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="mockup-size" content="1280x800">
+<title>Capsule and overlay states</title>
+<link rel="stylesheet" href="system.css">
+<style>
+	.sheet { position: relative; width: 1280px; height: 800px; overflow: hidden; }
+
+	.top { position: absolute; left: 40px; right: 40px; top: 30px; display: flex; align-items: flex-end; justify-content: space-between; }
+	.top h1 { font-size: 46px; line-height: 1; letter-spacing: -.02em; }
+	.top p { font-family: var(--f-mono); font-size: 11.5px; color: var(--graphite); margin-top: 10px; white-space: nowrap; }
+	.legend { display: flex; gap: 6px; padding-bottom: 2px; }
+	.legend .sq { width: 8px; height: 8px; display: inline-block; }
+
+	.col { position: absolute; top: 124px; display: flex; flex-direction: column; }
+	.col.l { left: 40px; width: 600px; }
+	.col.r { left: 680px; width: 560px; }
+
+	.row { display: flex; align-items: center; gap: 14px; border-top: 1px solid var(--rule); padding: 0; }
+	.row:last-child { border-bottom: 1px solid var(--rule); }
+	.idx { width: 112px; flex: none; align-self: flex-start; padding-top: 13px; font-family: var(--f-mono); font-size: 10px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); line-height: 1.55; }
+	.idx b { display: block; font-family: var(--f-pixel); font-weight: 500; font-size: 15px; letter-spacing: 0; color: var(--ink); margin-bottom: 2px; }
+	.idx .sub { display: block; color: var(--muted); letter-spacing: .1em; }
+	.stage { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 9px; padding: 12px 0; }
+	.col.l .stage { padding: 25px 0; }
+	.col.l .idx { padding-top: 21px; }
+
+	.hint { display: flex; align-items: center; gap: 4px; font-family: var(--f-mono); font-size: 10.5px; color: var(--graphite); white-space: nowrap; }
+	.hint .kbd { height: 18px; min-width: 18px; font-size: 10px; }
+	.hint .plus { color: var(--muted); margin: 0 2px; }
+	.hint .gap { width: 8px; }
+
+	.capsule { gap: 10px; }
+	.capsule .btns { display: flex; gap: 2px; }
+	.capsule .lvl { display: flex; align-items: center; gap: 6px; font-size: 9.5px; letter-spacing: .12em; color: #9DA2A9; }
+	.capsule .lvl .meter b { width: 3px; height: 9px; }
+	.capsule .lvl .meter b.hot { background: var(--ink-amber); }
+	.capsule .count { font-family: var(--f-pixel); font-size: 30px; line-height: 1; color: var(--mint); width: 20px; text-align: center; }
+	.capsule .ticks { display: flex; gap: 3px; }
+	.capsule .ticks i { width: 6px; height: 6px; background: #33373C; }
+	.capsule .ticks i.on { background: var(--mint); }
+	.capsule .msg { color: #D9DBDE; white-space: nowrap; }
+	.capsule .msg em { font-style: normal; color: #8D9299; }
+	.capsule .kbd.dark { height: 18px; font-size: 10px; }
+	.capsule.paused { border-color: rgba(255, 197, 61, .55); box-shadow: 0 0 0 3px rgba(255, 197, 61, .16), var(--shadow-float); }
+	.capsule.paused .time { color: #6B7078; }
+	.capsule.paused .mode { color: var(--ink-amber); }
+	.capsule .cbtn.resume { background: var(--ink-amber); color: var(--ink); }
+	.capsule .cbtn.cap.on { background: var(--mint); }
+
+	.toolbar .swatch { margin: 0 4px; }
+	.toolbar .tool .i { width: 14px; height: 14px; }
+
+	.proc { width: 420px; padding: 14px 16px 12px; }
+	.proc .hd { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+	.proc .tt { font-size: 13px; font-weight: 600; letter-spacing: -.005em; }
+	.step { display: flex; align-items: center; gap: 10px; height: 24px; font-size: 12.5px; }
+	.step .st { width: 14px; height: 14px; display: grid; place-items: center; flex: none; }
+	.step.done .st { color: var(--mint-ink); }
+	.step.wait { color: var(--muted); }
+	.step.wait .st::before { content: ""; width: 8px; height: 8px; border: 1.5px solid #C4C4BD; }
+	.step.now .st::before { content: ""; width: 8px; height: 8px; background: var(--ink); box-shadow: 0 0 0 3px rgba(82, 238, 191, .45); }
+	.step .r { margin-left: auto; font-family: var(--f-mono); font-size: 10.5px; color: var(--muted); }
+	.step.now { font-weight: 550; }
+	.step.now .r { color: var(--ink); font-weight: 600; }
+	.bar { display: flex; gap: 2px; margin: 2px 0 6px 24px; }
+	.bar i { flex: 1; height: 8px; background: #E4E4DE; }
+	.bar i.on { background: var(--mint-ink); }
+	.bar i.edge { background: var(--mint); }
+	.proc .ft { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--rule); margin-top: 8px; padding-top: 9px; font-family: var(--f-mono); font-size: 10.5px; color: var(--graphite); }
+
+	.retro { width: 420px; }
+	.retro .titlebar { gap: 8px; padding: 0 6px 0 8px; }
+	.retro .titlebar .ctl i { width: 10px; height: 10px; }
+	.retro .body { font-size: 11.5px; }
+	.retro .body .kbd { height: 17px; min-width: 24px; font-size: 10px; background: #EFEFEA; border-color: #8E8E88; vertical-align: 1px; }
+	.err .body { display: flex; gap: 12px; padding: 12px 12px 12px; }
+	.err .bt { font-weight: 700; font-size: 12px; margin-bottom: 3px; }
+	.err .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 0 12px 12px; }
+	.rbtn { height: 24px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; font-family: var(--f-mono); font-size: 11.5px; color: #1B1C1E; background: #E4E4DF; border: 1px solid var(--ink); box-shadow: inset 1px 1px 0 #FFFFFF, inset -1px -1px 0 #9C9C96; }
+	.rbtn.def { outline: 1px solid var(--ink); outline-offset: 1px; }
+
+	.capbar { width: 420px; padding: 11px 16px 12px; background: rgba(10, 11, 13, .94); border: 1px solid #2C3035; border-radius: 14px; box-shadow: var(--shadow-float); display: grid; grid-template-columns: 52px 1fr; column-gap: 10px; row-gap: 5px; align-items: baseline; }
+	.capbar .spk { font-size: 10px; }
+	.capbar .spk.call { color: var(--violet); }
+	.capbar .spk.you { color: var(--mint); }
+	.capbar .ln { font-size: 15.5px; line-height: 1.3; letter-spacing: -.01em; white-space: nowrap; color: #FFFFFF; }
+	.capbar .ln.old { color: #A9AEB5; }
+
+	.toast { display: inline-flex; align-items: center; gap: 9px; height: 34px; padding: 0 14px 0 11px; background: rgba(10, 11, 13, .94); border: 1px solid #2C3035; border-radius: 10px; box-shadow: var(--shadow-float); font-size: 12.5px; color: #FFFFFF; white-space: nowrap; }
+	.toast .ok { width: 18px; height: 18px; border-radius: 4px; background: var(--mint); color: var(--ink); display: grid; place-items: center; }
+	.toast em { font-style: normal; color: #9DA2A9; font-family: var(--f-mono); font-size: 11px; }
+</style>
+</head>
+<body>
+<div class="sheet dotgrid">
+	<div class="top">
+		<div>
+			<h1 class="pixel">States</h1>
+			<p>floating capsule, overlays and dialogs · Linux keys shown</p>
+		</div>
+		<div class="legend">
+			<span class="tag"><span class="sq" style="background:var(--rec)"></span>recording</span>
+			<span class="tag"><span class="sq" style="background:var(--mint)"></span>active tool</span>
+			<span class="tag"><span class="sq" style="background:var(--ink-amber)"></span>paused</span>
+			<span class="tag"><span class="sq" style="background:#D7D7D2;border:1px solid var(--ink)"></span>system notice</span>
+		</div>
+	</div>
+
+	<div class="col l">
+		<div class="row">
+			<div class="idx"><b>01</b>Countdown</div>
+			<div class="stage">
+				<div class="capsule">
+					<span class="count">3</span>
+					<span class="ticks"><i class="on"></i><i></i><i></i></span>
+					<span class="vr"></span>
+					<span class="msg">Display 1 + mic in 3 s <em>·</em> <span class="kbd dark">Esc</span> cancels</span>
+					<span class="btns"><span class="cbtn"><span class="i i-close"></span></span></span>
+				</div>
+			</div>
+		</div>
+
+		<div class="row">
+			<div class="idx"><b>02</b>Recording<span class="sub">walkthrough</span></div>
+			<div class="stage">
+				<div class="capsule dark">
+					<span class="i i-rec recdot"></span>
+					<span class="time">00:42</span>
+					<span class="mode">WALKTHROUGH</span>
+					<span class="vr"></span>
+					<span class="lvl"><span class="i i-mic"></span><span class="meter"><b class="on"></b><b class="on"></b><b class="on"></b><b class="on"></b><b class="on"></b><b></b><b></b><b></b></span></span>
+					<span class="vr"></span>
+					<span class="btns">
+						<span class="cbtn"><span class="i i-pen"></span></span>
+						<span class="cbtn"><span class="i i-flag"></span></span>
+						<span class="cbtn"><span class="i i-pause"></span></span>
+						<span class="cbtn stop"><span class="i i-stop"></span></span>
+					</span>
+				</div>
+				<div class="hint"><span class="kbd">Ctrl</span><span class="kbd">Alt</span><span class="kbd">Shift</span><span class="plus">+</span><span class="kbd">D</span>draw<span class="gap"></span><span class="kbd">M</span>mark<span class="gap"></span><span class="kbd">P</span>pause<span class="gap"></span><span class="kbd">Space</span>stop</div>
+			</div>
+		</div>
+
+		<div class="row">
+			<div class="idx"><b>03</b>Draw mode</div>
+			<div class="stage">
+				<div class="capsule dark">
+					<span class="i i-rec recdot"></span>
+					<span class="time">00:57</span>
+					<span class="mode">DRAWING</span>
+					<span class="vr"></span>
+					<span class="lvl"><span class="i i-mic"></span><span class="meter"><b class="on"></b><b class="on"></b><b class="on"></b><b></b><b></b><b></b><b></b><b></b></span></span>
+					<span class="vr"></span>
+					<span class="btns">
+						<span class="cbtn on"><span class="i i-pen"></span></span>
+						<span class="cbtn"><span class="i i-flag"></span></span>
+						<span class="cbtn"><span class="i i-pause"></span></span>
+						<span class="cbtn stop"><span class="i i-stop"></span></span>
+					</span>
+				</div>
+				<div class="toolbar">
+					<span class="tool"><span class="i i-pen"></span><span class="key">P</span></span>
+					<span class="tool"><span class="i i-highlighter"></span><span class="key">H</span></span>
+					<span class="tool on"><span class="i i-box"></span><span class="key">B</span></span>
+					<span class="tool"><span class="i i-arrow"></span><span class="key">A</span></span>
+					<span class="tool"><span class="i i-spotlight"></span><span class="key">S</span></span>
+					<span class="vr"></span>
+					<span class="swatch on" style="background:var(--ink-coral)"></span>
+					<span class="swatch" style="background:var(--ink-amber)"></span>
+					<span class="swatch" style="background:var(--ink-cyan)"></span>
+					<span class="vr"></span>
+					<span class="tool"><span class="i i-undo"></span></span>
+					<span class="tool"><span class="i i-trash"></span></span>
+				</div>
+				<div class="hint"><span class="kbd">Esc</span>leave draw mode<span class="gap"></span><span class="kbd">Ctrl</span><span class="kbd">Z</span>undo</div>
+			</div>
+		</div>
+
+		<div class="row">
+			<div class="idx"><b>04</b>Recording<span class="sub">meeting</span></div>
+			<div class="stage">
+				<div class="capsule dark">
+					<span class="i i-rec recdot"></span>
+					<span class="time">12:07</span>
+					<span class="mode">MEETING</span>
+					<span class="vr"></span>
+					<span class="lvl">YOU<span class="meter"><b class="on"></b><b class="on"></b><b></b><b></b><b></b><b></b></span></span>
+					<span class="lvl">CALL<span class="meter"><b class="on"></b><b class="on"></b><b class="on"></b><b class="on"></b><b class="hot"></b><b></b></span></span>
+					<span class="vr"></span>
+					<span class="btns">
+						<span class="cbtn cap on"><span class="i i-captions"></span></span>
+						<span class="cbtn"><span class="i i-flag"></span></span>
+						<span class="cbtn"><span class="i i-pause"></span></span>
+						<span class="cbtn stop"><span class="i i-stop"></span></span>
+					</span>
+				</div>
+				<div class="hint"><span class="kbd">Ctrl</span><span class="kbd">Alt</span><span class="kbd">Shift</span><span class="plus">+</span><span class="kbd">T</span>transcript overlay on<span class="gap"></span><span class="kbd">M</span>mark</div>
+			</div>
+		</div>
+
+		<div class="row">
+			<div class="idx"><b>05</b>Paused</div>
+			<div class="stage">
+				<div class="capsule dark paused">
+					<span class="i i-pause" style="color:var(--ink-amber)"></span>
+					<span class="time">00:42</span>
+					<span class="mode">PAUSED</span>
+					<span class="vr"></span>
+					<span class="msg"><em>mic and screen held</em></span>
+					<span class="vr"></span>
+					<span class="btns">
+						<span class="cbtn resume"><span class="i i-play"></span></span>
+						<span class="cbtn stop"><span class="i i-stop"></span></span>
+					</span>
+				</div>
+				<div class="hint"><span class="kbd">Ctrl</span><span class="kbd">Alt</span><span class="kbd">Shift</span><span class="plus">+</span><span class="kbd">P</span>resume<span class="gap"></span><span class="kbd">Space</span>stop and save</div>
+			</div>
+		</div>
+	</div>
+
+	<div class="col r">
+		<div class="row">
+			<div class="idx"><b>06</b>Processing<span class="sub">control panel</span></div>
+			<div class="stage">
+				<div class="card proc">
+					<div class="hd"><span class="tt">Login button overlaps on narrow widths</span><span class="tag">1:34</span></div>
+					<div class="step done"><span class="st"><span class="i i-check"></span></span>Video saved<span class="r">video.mp4 · 48 MB</span></div>
+					<div class="step now"><span class="st"></span>Transcribing on-device<span class="r">62%</span></div>
+					<div class="bar"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="edge"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+					<div class="step wait"><span class="st"></span>Key frames<span class="r">up to 20</span></div>
+					<div class="step wait"><span class="st"></span>Bundle and README</div>
+					<div class="ft"><span>about 40 s left</span><span class="faint">parakeet-tdt-0.6b-v3 · cpu</span></div>
+				</div>
+			</div>
+		</div>
+
+		<div class="row">
+			<div class="idx"><b>07</b>Freeze-and-mark<span class="sub">X11, GNOME</span></div>
+			<div class="stage">
+				<div class="retro">
+					<div class="titlebar"><span class="i i-rec" style="color:var(--rec)"></span><span>agentrec · freeze-and-mark</span><span class="grow"></span><span class="ctl"><i></i></span></div>
+					<div class="body"><b>Screen frozen for drawing.</b> Recording continues.<br><span class="kbd">Esc</span> returns to the live screen.</div>
+				</div>
+			</div>
+		</div>
+
+		<div class="row">
+			<div class="idx"><b>08</b>Error</div>
+			<div class="stage">
+				<div class="retro err">
+					<div class="titlebar"><span>agentrec · screen capture</span><span class="grow"></span><span class="ctl"><i></i></span></div>
+					<div class="body">
+						<svg width="24" height="24" viewBox="0 0 12 12" shape-rendering="crispEdges" style="flex:none;margin-top:1px">
+							<rect x="5" y="0" width="2" height="1" fill="#0E1012"/><rect x="4" y="1" width="4" height="2" fill="#0E1012"/><rect x="3" y="3" width="6" height="2" fill="#0E1012"/><rect x="2" y="5" width="8" height="2" fill="#0E1012"/><rect x="1" y="7" width="10" height="2" fill="#0E1012"/><rect x="0" y="9" width="12" height="2" fill="#0E1012"/>
+							<rect x="5" y="2" width="2" height="1" fill="#FF514D"/><rect x="4" y="3" width="4" height="2" fill="#FF514D"/><rect x="3" y="5" width="6" height="2" fill="#FF514D"/><rect x="2" y="7" width="8" height="2" fill="#FF514D"/><rect x="1" y="9" width="10" height="1" fill="#FF514D"/>
+							<rect x="5" y="4" width="2" height="3" fill="#FFFFFF"/><rect x="5" y="8" width="2" height="1" fill="#FFFFFF"/>
+						</svg>
+						<div>
+							<div class="bt">Screen capture was refused</div>
+							<div>The desktop portal said no. Choose a screen again, or check your desktop's screen sharing settings.</div>
+						</div>
+					</div>
+					<div class="actions"><span class="rbtn">Open settings</span><span class="rbtn def">Retry</span></div>
+				</div>
+			</div>
+		</div>
+
+		<div class="row">
+			<div class="idx"><b>09</b>Caption bar<span class="sub">compact overlay</span></div>
+			<div class="stage">
+				<div class="capbar">
+					<span class="spk call">Call</span><span class="ln old">And the coupon field loses focus every time</span>
+					<span class="spk you">You</span><span class="ln">Okay, that's two.</span>
+				</div>
+			</div>
+		</div>
+
+		<div class="row">
+			<div class="idx"><b>10</b>Toast</div>
+			<div class="stage">
+				<div class="toast"><span class="ok"><span class="i i-check"></span></span>Copied for Claude Code<em>· README path and prompt</em></div>
+			</div>
+		</div>
+	</div>
+</div>
+</body>
+</html>
