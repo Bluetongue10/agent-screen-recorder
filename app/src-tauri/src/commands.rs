@@ -1,0 +1,290 @@
+use crate::actions::{self, core, dispatch, emit_state};
+use crate::state::{AppState, Settings};
+use agentrec_core::{align, attach, bundle, import, Annotation, Import};
+use agentrec_media::pipeline::library_dir;
+use agentrec_media::recorder::Input;
+use serde_json::{json, Value};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use tauri::{AppHandle, Emitter};
+
+type R<T> = Result<T, String>;
+
+fn e<E: std::fmt::Display>(err: E) -> String {
+    format!("{err:#}")
+}
+
+fn repo_path(p: &str) -> PathBuf {
+    let path = PathBuf::from(p);
+    if path.is_absolute() || path.exists() {
+        return path;
+    }
+    std::env::var_os("AGENTREC_REPO").map(|r| PathBuf::from(r).join(p)).unwrap_or(path)
+}
+
+#[tauri::command]
+pub fn get_state(app: AppHandle) -> AppState {
+    core(&app).lock().unwrap().snapshot()
+}
+
+#[tauri::command]
+pub fn get_setup(app: AppHandle) -> Value {
+    let settings = core(&app).lock().unwrap().settings.clone();
+    let display = std::env::var("DISPLAY").unwrap_or_else(|_| ":0".into());
+    let (w, h) = agentrec_media::capture::display_size(&display).unwrap_or((1920, 1080));
+    let cfg = agentrec_media::capture::CaptureConfig::from_env(true).ok();
+    let free_gb = Command::new("df")
+        .args(["-BG", "--output=avail"])
+        .arg(library_dir().parent().unwrap_or(Path::new("/")))
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8_lossy(&o.stdout).lines().nth(1).map(|l| l.trim().trim_end_matches('G').parse::<u64>().unwrap_or(0)))
+        .unwrap_or(0);
+    let keys = |k: &str| json!(["Ctrl", "Alt", "Shift", k]);
+    json!({
+        "display": { "name": format!("Display {display}"), "width": w, "height": h, "fps": 30 },
+        "mic": { "device": cfg.as_ref().map(|c| c.mic_label.clone()).unwrap_or_default() },
+        "system": { "device": cfg.as_ref().and_then(|c| c.system.clone()).unwrap_or_default() },
+        "transcriber": { "engine": agentrec_media::transcribe::ENGINE, "model": agentrec_media::transcribe::MODEL_ID, "backend": "cpu", "ready": actions::engine_ready() },
+        "library_dir": library_dir(),
+        "free_gb": free_gb,
+        "settings": settings,
+        "shortcuts": [
+            { "action": "toggle", "keys": keys("Space"), "label": "start/stop" },
+            { "action": "draw", "keys": keys("D"), "label": "draw" },
+            { "action": "pause", "keys": keys("P"), "label": "pause" },
+            { "action": "mark", "keys": keys("M"), "label": "mark" },
+            { "action": "overlay", "keys": keys("T"), "label": "transcript" },
+            { "action": "panel", "keys": keys("A"), "label": "panel" }
+        ],
+        "shortcut_errors": crate::hotkeys::errors(),
+    })
+}
+
+#[tauri::command]
+pub fn set_settings(app: AppHandle, settings: Settings) {
+    let mut s = settings;
+    if s.mode == agentrec_core::Mode::Meeting {
+        s.system_audio = true;
+    }
+    s.save();
+    core(&app).lock().unwrap().settings = s;
+    emit_state(&app);
+}
+
+#[tauri::command]
+pub fn list_library() -> Vec<Value> {
+    let mut items: Vec<Value> = std::fs::read_dir(library_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|d| d.path().extension().is_some_and(|x| x == "agentrec"))
+        .filter_map(|d| {
+            let path = d.path();
+            let m: Value = serde_json::from_slice(&std::fs::read(path.join("manifest.json")).ok()?).ok()?;
+            let thumb = m["frames"].get(0).and_then(|f| f["file"].as_str()).map(|f| path.join(f));
+            Some(json!({
+                "path": path, "title": m["title"], "mode": m["mode"], "duration_ms": m["duration_ms"],
+                "created_at": m["created_at"], "thumb": thumb,
+            }))
+        })
+        .collect();
+    items.sort_by(|a, b| b["created_at"].as_str().cmp(&a["created_at"].as_str()));
+    items
+}
+
+#[tauri::command]
+pub fn open_bundle(app: AppHandle, path: String) -> R<()> {
+    actions::open_bundle(&app, PathBuf::from(path));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn load_bundle(path: String) -> R<Value> {
+    let p = PathBuf::from(&path);
+    let m: Value = serde_json::from_slice(&std::fs::read(p.join("manifest.json")).map_err(e)?).map_err(e)?;
+    let t: Value = serde_json::from_slice(&std::fs::read(p.join("transcript.json")).map_err(e)?).map_err(e)?;
+    Ok(json!({ "path": path, "manifest": m, "transcript": t }))
+}
+
+#[tauri::command]
+pub fn start_recording(app: AppHandle) -> bool {
+    dispatch(&app, Input::Start)
+}
+#[tauri::command]
+pub fn stop_recording(app: AppHandle) -> bool {
+    dispatch(&app, Input::Stop)
+}
+#[tauri::command]
+pub fn toggle_pause(app: AppHandle) -> bool {
+    dispatch(&app, Input::TogglePause)
+}
+#[tauri::command]
+pub fn toggle_draw(app: AppHandle) -> bool {
+    dispatch(&app, Input::ToggleDraw)
+}
+#[tauri::command]
+pub fn toggle_overlay(app: AppHandle) {
+    actions::toggle_overlay(&app)
+}
+#[tauri::command]
+pub fn cancel_countdown(app: AppHandle) -> bool {
+    dispatch(&app, Input::Cancel)
+}
+#[tauri::command]
+pub fn mark(app: AppHandle, at: Option<[i32; 2]>) -> bool {
+    actions::mark(&app, at)
+}
+#[tauri::command]
+pub fn go_idle(app: AppHandle) -> bool {
+    dispatch(&app, Input::GoIdle)
+}
+#[tauri::command]
+pub fn retry(app: AppHandle) -> bool {
+    dispatch(&app, Input::Retry)
+}
+#[tauri::command]
+pub fn draw_commit(app: AppHandle, ann: Value) -> R<()> {
+    actions::draw_commit(&app, ann).map_err(e)
+}
+#[tauri::command]
+pub fn draw_undo(app: AppHandle) -> R<()> {
+    actions::draw_undo(&app).map_err(e)
+}
+#[tauri::command]
+pub fn draw_clear(app: AppHandle) -> R<()> {
+    actions::draw_clear(&app).map_err(e)
+}
+
+/// Both X selections, so `xclip -o` and Ctrl+V both see it.
+pub fn set_clipboard(text: &str) -> R<()> {
+    for sel in ["clipboard", "primary"] {
+        let mut child = Command::new("xclip")
+            .args(["-selection", sel])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|err| format!("xclip: {err}"))?;
+        child.stdin.take().unwrap().write_all(text.as_bytes()).map_err(e)?;
+        child.wait().map_err(e)?;
+    }
+    Ok(())
+}
+
+pub fn agent_prompt(bundle: &str, target: &str, task: &str) -> String {
+    let prompt = format!(
+        "Read {bundle}/README.md first. It turns a screen recording into text and images:\nwhat was said and by whom, what was drawn and marked, and key frames.\nTimes are ms into video.mp4. Coordinates are pixels in the frame images.\n\n{task}"
+    );
+    let quoted = || prompt.replace('\\', "\\\\").replace('"', "\\\"").replace('$', "\\$").replace('`', "\\`");
+    match target {
+        "claude" => format!("claude \"{}\"", quoted()),
+        "codex" => format!("codex \"{}\"", quoted()),
+        _ => prompt,
+    }
+}
+
+#[tauri::command]
+pub fn copy_for_agent(app: AppHandle, path: String, target: String, task: String) -> R<String> {
+    let task = if task.trim().is_empty() { "Fix the issues marked in the recording.".to_string() } else { task };
+    let text = agent_prompt(&path, &target, &task);
+    set_clipboard(&text)?;
+    let name = match target.as_str() {
+        "claude" => "Claude Code",
+        "codex" => "Codex",
+        _ => "Cursor",
+    };
+    let _ = (&app, name);
+    Ok(text)
+}
+
+#[tauri::command]
+pub fn copy_text(app: AppHandle, text: String) -> R<()> {
+    set_clipboard(&text)?;
+    let _ = app;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn reveal(path: String) -> R<()> {
+    Command::new("xdg-open").arg(&path).spawn().map_err(e)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn export_captions(app: AppHandle, path: String) -> R<String> {
+    let p = PathBuf::from(&path);
+    let name = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "captions".into());
+    let dest_dir = PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Downloads");
+    std::fs::create_dir_all(&dest_dir).map_err(e)?;
+    let dest = dest_dir.join(format!("{name}.vtt"));
+    std::fs::copy(p.join("captions.vtt"), &dest).map_err(e)?;
+    let _ = app;
+    Ok(dest.to_string_lossy().into_owned())
+}
+
+fn rewrite(path: &Path, f: impl FnOnce(&mut agentrec_core::Manifest, &mut agentrec_core::Transcript) -> anyhow::Result<()>) -> R<()> {
+    let (mut m, mut t) = bundle::read_bundle(path).map_err(e)?;
+    f(&mut m, &mut t).map_err(e)?;
+    bundle::write_bundle_files(path, &m, &t).map_err(e)
+}
+
+#[tauri::command]
+pub fn set_title(app: AppHandle, path: String, title: String) -> R<()> {
+    rewrite(Path::new(&path), |m, _| {
+        m.title = title;
+        Ok(())
+    })?;
+    let _ = app.emit("library", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_mark_label(path: String, id: String, label: String) -> R<()> {
+    rewrite(Path::new(&path), |m, _| {
+        for a in m.annotations.iter_mut() {
+            if let Annotation::Mark { id: i, label: l, .. } = a {
+                if *i == id {
+                    *l = (!label.trim().is_empty()).then(|| label.clone());
+                }
+            }
+        }
+        Ok(())
+    })
+}
+
+pub fn attach_file(path: &Path, file: &Path) -> anyhow::Result<align::Alignment> {
+    let bytes = std::fs::read(file)?;
+    let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "transcript.txt".into());
+    let imported = import::parse_transcript(&bytes, &name)?;
+    let (mut m, mut t) = bundle::read_bundle(path)?;
+    std::fs::create_dir_all(path.join("imports"))?;
+    let rel = format!("imports/{name}");
+    std::fs::copy(file, path.join(&rel))?;
+    let al = align::align(&imported.cues, &t.words);
+    attach::apply_import(&mut t, &imported, &al, &rel);
+    m.transcript.granularity = t.granularity;
+    m.imports.retain(|i| i.file != rel);
+    m.imports.push(Import { file: rel, format: imported.format.clone(), offset_ms: al.offset_ms, matched_words: al.matched_words, confidence: al.confidence });
+    let video = path.join(&m.video.file);
+    let plain = path.join("video.nosubs.mp4");
+    agentrec_media::ffmpeg::run(&["-i", &video.to_string_lossy(), "-map", "0:v", "-map", "0:a?", "-c", "copy", &plain.to_string_lossy()])?;
+    agentrec_media::pipeline::write_captioned(path, &mut m, &t, &plain)?;
+    std::fs::remove_file(plain)?;
+    Ok(al)
+}
+
+#[tauri::command]
+pub fn attach_transcript(app: AppHandle, path: String, file: String) -> R<Value> {
+    let al = attach_file(Path::new(&path), &repo_path(&file)).map_err(e)?;
+    let _ = app;
+    Ok(json!({ "offset_ms": al.offset_ms, "matched_words": al.matched_words, "confidence": al.confidence }))
+}
+
+#[tauri::command]
+pub fn import_media(app: AppHandle, video: String, transcript: String) -> R<String> {
+    let dir = agentrec_media::importer::import_media(&repo_path(&video), &repo_path(&transcript), &library_dir(), None).map_err(e)?;
+    let _ = app.emit("library", ());
+    Ok(dir.to_string_lossy().into_owned())
+}

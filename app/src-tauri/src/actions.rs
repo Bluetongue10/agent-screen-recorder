@@ -1,0 +1,550 @@
+use crate::state::*;
+use agentrec_core::Mode;
+use agentrec_media::capture::{self, tail_raw, wall_us, Capture, CaptureConfig, FfmpegCapture, SegmentFiles};
+use agentrec_media::ffmpeg::rms_db;
+use agentrec_media::importer::{new_id, now_stamps};
+use agentrec_media::live::{self, LiveSource};
+use agentrec_media::pipeline::{self, library_dir};
+use agentrec_media::recorder::{is_capturing, next, Input, Phase};
+use agentrec_media::session::{RecordingSession, WallAnnotation};
+use agentrec_media::transcribe::Engine;
+use anyhow::{Context, Result};
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+
+pub type Shared = Arc<Mutex<Core>>;
+
+static ENGINE: OnceLock<Engine> = OnceLock::new();
+
+pub fn engine() -> Result<Engine> {
+    if let Some(e) = ENGINE.get() {
+        return Ok(e.clone());
+    }
+    let e = Engine::load()?;
+    Ok(ENGINE.get_or_init(|| e).clone())
+}
+
+pub fn engine_ready() -> bool {
+    ENGINE.get().is_some()
+}
+
+pub fn core(app: &AppHandle) -> Shared {
+    app.state::<Shared>().inner().clone()
+}
+
+pub fn emit_state(app: &AppHandle) {
+    let s = core(app).lock().unwrap().snapshot();
+    let _ = app.emit("state", s);
+}
+
+pub fn toast(app: &AppHandle, text: &str, detail: &str) {
+    let _ = app.emit("toast", json!({ "text": text, "detail": detail }));
+}
+
+fn win(app: &AppHandle, label: &str) -> Option<tauri::WebviewWindow> {
+    app.get_webview_window(label)
+}
+
+pub fn show_panel(app: &AppHandle) {
+    if let Some(w) = win(app, "panel") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+fn screen() -> (u32, u32) {
+    let d = std::env::var("DISPLAY").unwrap_or_else(|_| ":0".into());
+    capture::display_size(&d).unwrap_or((1920, 1080))
+}
+
+fn ensure_capsule(app: &AppHandle) {
+    if win(app, "capsule").is_some() {
+        return;
+    }
+    let (sw, _) = screen();
+    let _ = WebviewWindowBuilder::new(app, "capsule", WebviewUrl::App("capsule.html".into()))
+        .title("agentrec capsule")
+        .inner_size(760.0, 64.0)
+        .position(((sw as f64 - 760.0) / 2.0).max(0.0), 16.0)
+        .decorations(false)
+        .resizable(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .focused(false)
+        .build();
+}
+
+fn ensure_overlay(app: &AppHandle, layout: &str) {
+    if win(app, "overlay").is_some() {
+        return;
+    }
+    let (sw, sh) = screen();
+    let (url, w, h, x, y) = if layout == "caption" {
+        ("overlay.html?layout=caption", 960.0, 120.0, (sw as f64 - 960.0) / 2.0, sh as f64 - 220.0)
+    } else {
+        ("overlay.html", 360.0, sh as f64 - 140.0, sw as f64 - 376.0, 96.0)
+    };
+    let _ = WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App(url.into()))
+        .title("agentrec transcript")
+        .inner_size(w, h)
+        .position(x, y)
+        .decorations(false)
+        .resizable(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .focused(false)
+        .build();
+}
+
+fn close(app: &AppHandle, label: &str) {
+    if let Some(w) = win(app, label) {
+        let _ = w.close();
+    }
+}
+
+/// Apply one state-machine input. Returns false when the current phase ignores it.
+pub fn dispatch(app: &AppHandle, input: Input) -> bool {
+    let shared = core(app);
+    let mut c = shared.lock().unwrap();
+    let Some(to) = next(c.phase, input) else { return false };
+    let from = c.phase;
+    let res = match (from, to) {
+        (_, Phase::Countdown) => start_countdown(app, &mut c),
+        (Phase::Countdown, Phase::Recording) => begin_recording(app, &mut c),
+        (Phase::Countdown, Phase::Idle) => {
+            c.countdown_gen += 1;
+            close(app, "capsule");
+            show_panel(app);
+            Ok(())
+        }
+        (Phase::Recording, Phase::Drawing) => open_draw(app, &mut c),
+        (Phase::Drawing, Phase::Recording) => {
+            close_draw(app, &mut c);
+            Ok(())
+        }
+        (Phase::Recording | Phase::Drawing, Phase::Paused) => {
+            if from == Phase::Drawing {
+                close_draw(app, &mut c);
+            }
+            pause(&mut c)
+        }
+        (Phase::Paused, Phase::Recording) => resume(&mut c),
+        (_, Phase::Processing) if is_capturing(from) => {
+            if from == Phase::Drawing {
+                close_draw(app, &mut c);
+            }
+            stop_and_process(app, &mut c)
+        }
+        (Phase::Error, Phase::Processing) => retry(app, &mut c),
+        (_, Phase::Idle) => {
+            c.review_path = None;
+            c.error = None;
+            c.processing = None;
+            Ok(())
+        }
+        _ => Ok(()),
+    };
+    match res {
+        Ok(()) => c.phase = to,
+        Err(e) => {
+            c.error = Some(ErrorInfo { step: format!("{:?} → {:?}", from, to), message: format!("{e:#}") });
+            c.phase = Phase::Error;
+            if let Some(mut r) = c.rec.take() {
+                let _ = r.capture.stop_segment();
+            }
+            close(app, "capsule");
+            close(app, "overlay");
+            close(app, "draw");
+            show_panel(app);
+        }
+    }
+    drop(c);
+    emit_state(app);
+    true
+}
+
+fn start_countdown(app: &AppHandle, c: &mut Core) -> Result<()> {
+    c.countdown_gen += 1;
+    let gen = c.countdown_gen;
+    c.countdown = 3;
+    c.review_path = None;
+    c.error = None;
+    c.processing = None;
+    ensure_capsule(app);
+    if let Some(w) = win(app, "panel") {
+        let _ = w.hide();
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        for n in [2, 1, 0] {
+            std::thread::sleep(Duration::from_secs(1));
+            let shared = core(&app);
+            let mut c = shared.lock().unwrap();
+            if c.countdown_gen != gen || c.phase != Phase::Countdown {
+                return;
+            }
+            c.countdown = n;
+            drop(c);
+            if n > 0 {
+                emit_state(&app);
+            }
+        }
+        dispatch(&app, Input::CountdownDone);
+    });
+    Ok(())
+}
+
+fn begin_recording(app: &AppHandle, c: &mut Core) -> Result<()> {
+    let meeting = c.settings.mode == Mode::Meeting;
+    let cfg = CaptureConfig::from_env(c.settings.system_audio || meeting)?;
+    let id = new_id();
+    let (created_at, stamp) = now_stamps();
+    let work_dir = library_dir().join(".work").join(&id);
+    std::fs::create_dir_all(&work_dir)?;
+    let hhmm = stamp.rsplit('_').next().unwrap_or("").to_string();
+    let title = format!("{} {}:{}", if meeting { "Meeting" } else { "Walkthrough" }, &hhmm[..2.min(hhmm.len())], &hhmm[2.min(hhmm.len())..]);
+    let session = RecordingSession {
+        id,
+        title,
+        mode: c.settings.mode,
+        created_at,
+        local_stamp: stamp,
+        cfg: cfg.clone(),
+        work_dir: work_dir.clone(),
+        segments: vec![],
+        annotations: vec![],
+    };
+    let capture = FfmpegCapture::new(cfg, work_dir.join("ffmpeg.log"));
+    let mut rec = Recording {
+        session,
+        capture,
+        current: None,
+        done_ms: 0,
+        undo: vec![],
+        live: None,
+        live_src: Arc::new(Mutex::new(LiveSource::default())),
+        last_call_sound_us: wall_us(),
+        freeze_count: 0,
+    };
+    start_segment(&mut rec)?;
+    if meeting || c.settings.live {
+        if let Ok(engine) = engine() {
+            let app2 = app.clone();
+            rec.live = Some(live::spawn(engine, rec.live_src.clone(), move |lines| {
+                let marks: Vec<Value> = {
+                    let shared = core(&app2);
+                    let c = shared.lock().unwrap();
+                    c.rec
+                        .as_ref()
+                        .map(|r| {
+                            r.session
+                                .annotations
+                                .iter()
+                                .filter_map(|a| match a {
+                                    WallAnnotation::Mark { wall_us, label, .. } => Some(json!({ "t_ms": mark_ms(r, *wall_us), "label": label })),
+                                    _ => None,
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default()
+                };
+                let _ = app2.emit("live", json!({ "lines": lines, "marks": marks }));
+            }));
+        }
+        c.overlay_visible = true;
+        ensure_overlay(app, &c.settings.overlay_layout.clone());
+    }
+    c.no_call_audio = false;
+    c.rec = Some(rec);
+    Ok(())
+}
+
+fn mark_ms(r: &Recording, wall: u64) -> u64 {
+    match &r.current {
+        Some((_, spawn)) => r.done_ms + wall.saturating_sub(*spawn) / 1000,
+        None => r.done_ms,
+    }
+}
+
+fn start_segment(rec: &mut Recording) -> Result<()> {
+    let idx = rec.session.segments.len() + 1;
+    let files = SegmentFiles::in_dir(&rec.session.work_dir, idx, rec.session.cfg.system.is_some());
+    let spawn = wall_us();
+    rec.capture.start_segment(&files, rec.done_ms)?;
+    {
+        let mut src = rec.live_src.lock().unwrap();
+        src.mic = Some(files.live_mic.clone());
+        src.system = files.live_system.clone();
+        src.seg_offset_ms = rec.done_ms;
+        src.paused = false;
+    }
+    rec.current = Some((files, spawn));
+    Ok(())
+}
+
+fn stop_segment(rec: &mut Recording) -> Result<()> {
+    let stop = wall_us();
+    rec.capture.stop_segment()?;
+    if let Some((files, spawn)) = rec.current.take() {
+        rec.done_ms += stop.saturating_sub(spawn) / 1000;
+        rec.session.segments.push(agentrec_media::session::SegmentRecord { files, spawn_wall_us: spawn, stop_wall_us: stop });
+    }
+    rec.live_src.lock().unwrap().paused = true;
+    rec.session.save()
+}
+
+fn pause(c: &mut Core) -> Result<()> {
+    let rec = c.rec.as_mut().context("no recording")?;
+    stop_segment(rec)
+}
+
+fn resume(c: &mut Core) -> Result<()> {
+    let rec = c.rec.as_mut().context("no recording")?;
+    start_segment(rec)
+}
+
+fn open_draw(app: &AppHandle, c: &mut Core) -> Result<()> {
+    let rec = c.rec.as_mut().context("no recording")?;
+    rec.freeze_count += 1;
+    let shot = rec.session.work_dir.join(format!("freeze-{:02}.png", rec.freeze_count));
+    let d = &rec.session.cfg;
+    agentrec_media::ffmpeg::run(&[
+        "-f", "x11grab", "-video_size", &format!("{}x{}", d.width, d.height), "-i", &format!("{}+0,0", d.display),
+        "-frames:v", "1", "-update", "1", &shot.to_string_lossy(),
+    ])?;
+    let url = format!("draw.html?shot={}", urlenc(&asset_url(app, &shot)));
+    let w = WebviewWindowBuilder::new(app, "draw", WebviewUrl::App(url.into()))
+        .title("agentrec draw")
+        .inner_size(d.width as f64, d.height as f64)
+        .position(0.0, 0.0)
+        .decorations(false)
+        .resizable(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .focused(true)
+        .build()?;
+    let _ = w.set_focus();
+    if let Some(cap) = win(app, "capsule") {
+        let _ = cap.set_always_on_top(true);
+    }
+    Ok(())
+}
+
+fn urlenc(s: &str) -> String {
+    s.bytes()
+        .map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
+        .collect()
+}
+
+fn asset_url(_app: &AppHandle, path: &std::path::Path) -> String {
+    let p = path.to_string_lossy();
+    format!("asset://localhost/{}", urlenc(&p))
+}
+
+/// Freeze-and-mark: leaving draw mode clears the marks, and `t_cleared` records it.
+fn close_draw(app: &AppHandle, c: &mut Core) {
+    close(app, "draw");
+    if let Some(rec) = c.rec.as_mut() {
+        let now = wall_us();
+        for a in rec.session.annotations.iter_mut() {
+            if let WallAnnotation::Drawn { cleared_us, .. } = a {
+                cleared_us.get_or_insert(now);
+            }
+        }
+        rec.undo.clear();
+        let _ = rec.session.save();
+    }
+}
+
+pub fn draw_commit(app: &AppHandle, mut ann: Value) -> Result<()> {
+    let shared = core(app);
+    let mut c = shared.lock().unwrap();
+    let rec = c.rec.as_mut().context("not recording")?;
+    let end = wall_us();
+    let dur = ann.get("duration_ms").and_then(|v| v.as_u64()).unwrap_or(0);
+    let id = rec.session.next_annotation_id("a");
+    if let Some(o) = ann.as_object_mut() {
+        if let Some(b) = o.get("bbox").and_then(|b| b.as_array()).cloned() {
+            o.insert("bbox".into(), Value::Array(b.into_iter().map(|v| json!(v.as_f64().unwrap_or(0.0).round() as i64)).collect()));
+        }
+    }
+    rec.session.annotations.push(WallAnnotation::Drawn { id: id.clone(), ann, start_us: end.saturating_sub(dur * 1000), end_us: end, cleared_us: None });
+    rec.undo.push(UndoStep::Commit(id));
+    rec.session.save()
+}
+
+pub fn draw_undo(app: &AppHandle) -> Result<()> {
+    let shared = core(app);
+    let mut c = shared.lock().unwrap();
+    let rec = c.rec.as_mut().context("not recording")?;
+    match rec.undo.pop() {
+        Some(UndoStep::Commit(id)) => rec.session.annotations.retain(|a| !matches!(a, WallAnnotation::Drawn { id: i, .. } if *i == id)),
+        Some(UndoStep::Clear(ids)) => {
+            for a in rec.session.annotations.iter_mut() {
+                if let WallAnnotation::Drawn { id, cleared_us, .. } = a {
+                    if ids.contains(id) {
+                        *cleared_us = None;
+                    }
+                }
+            }
+        }
+        None => {}
+    }
+    rec.session.save()
+}
+
+pub fn draw_clear(app: &AppHandle) -> Result<()> {
+    let shared = core(app);
+    let mut c = shared.lock().unwrap();
+    let rec = c.rec.as_mut().context("not recording")?;
+    let now = wall_us();
+    let mut ids = vec![];
+    for a in rec.session.annotations.iter_mut() {
+        if let WallAnnotation::Drawn { id, cleared_us: cl @ None, .. } = a {
+            *cl = Some(now);
+            ids.push(id.clone());
+        }
+    }
+    rec.undo.push(UndoStep::Clear(ids));
+    rec.session.save()
+}
+
+pub fn mark(app: &AppHandle, at: Option<[i32; 2]>) -> bool {
+    let shared = core(app);
+    let mut c = shared.lock().unwrap();
+    if !is_capturing(c.phase) {
+        return false;
+    }
+    let Some(rec) = c.rec.as_mut() else { return false };
+    let id = rec.session.next_annotation_id("m");
+    rec.session.annotations.push(WallAnnotation::Mark { id, wall_us: wall_us(), at, label: None });
+    let _ = rec.session.save();
+    drop(c);
+    toast(app, "Marked this moment", "key frame added");
+    true
+}
+
+pub fn toggle_overlay(app: &AppHandle) {
+    let shared = core(app);
+    let mut c = shared.lock().unwrap();
+    c.overlay_visible = !c.overlay_visible;
+    let layout = c.settings.overlay_layout.clone();
+    let visible = c.overlay_visible && is_capturing(c.phase);
+    drop(c);
+    if visible {
+        ensure_overlay(app, &layout);
+        if let Some(w) = win(app, "overlay") {
+            let _ = w.show();
+        }
+    } else if let Some(w) = win(app, "overlay") {
+        let _ = w.hide();
+    }
+    emit_state(app);
+}
+
+fn stop_and_process(app: &AppHandle, c: &mut Core) -> Result<()> {
+    let mut rec = c.rec.take().context("no recording")?;
+    if rec.current.is_some() {
+        stop_segment(&mut rec)?;
+    }
+    if let Some(live) = rec.live.take() {
+        let lat = live.stop();
+        let mut sorted = lat.clone();
+        sorted.sort();
+        let q = |f: f32| sorted.get(((sorted.len() as f32 - 1.0) * f) as usize).copied();
+        let _ = std::fs::write(
+            rec.session.work_dir.join("live-latency.json"),
+            serde_json::to_vec_pretty(&json!({ "words": lat.len(), "median_ms": q(0.5), "p90_ms": q(0.9), "max_ms": sorted.last(), "all_ms": lat }))?,
+        );
+    }
+    rec.session.save()?;
+    close(app, "capsule");
+    close(app, "overlay");
+    close(app, "draw");
+    show_panel(app);
+    c.last_session_dir = Some(rec.session.work_dir.clone());
+    spawn_processing(app, c, rec.session);
+    Ok(())
+}
+
+fn retry(app: &AppHandle, c: &mut Core) -> Result<()> {
+    let dir = c.last_session_dir.clone().context("nothing to retry")?;
+    let session = RecordingSession::load(&dir)?;
+    c.error = None;
+    spawn_processing(app, c, session);
+    Ok(())
+}
+
+fn spawn_processing(app: &AppHandle, c: &mut Core, session: RecordingSession) {
+    let progress = pipeline::Progress::new(&session.title);
+    c.processing = Some(progress);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let dir = library_dir().join(agentrec_core::bundle::bundle_dir_name(&session.local_stamp, &session.title));
+        let app2 = app.clone();
+        let res = pipeline::process(&engine, &session, &dir, move |p| {
+            core(&app2).lock().unwrap().processing = Some(p.clone());
+            emit_state(&app2);
+        });
+        let shared = core(&app);
+        let mut c = shared.lock().unwrap();
+        match res {
+            Ok(dir) => {
+                c.review_path = Some(dir);
+                drop(c);
+                dispatch(&app, Input::Processed);
+                let _ = app.emit("library", ());
+            }
+            Err(f) => {
+                c.error = Some(ErrorInfo { step: f.step, message: format!("{:#}", f.error) });
+                drop(c);
+                dispatch(&app, Input::Failed);
+            }
+        }
+    });
+}
+
+pub fn open_bundle(app: &AppHandle, path: PathBuf) -> bool {
+    {
+        let shared = core(app);
+        let mut c = shared.lock().unwrap();
+        if next(c.phase, Input::Open).is_none() {
+            return false;
+        }
+        c.review_path = Some(path);
+    }
+    dispatch(app, Input::Open)
+}
+
+/// Meters and the "No call audio" watch, four times a second.
+pub fn spawn_ticker(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(250));
+        let shared = core(&app);
+        let mut c = shared.lock().unwrap();
+        if !is_capturing(c.phase) {
+            continue;
+        }
+        let meeting_like = c.rec.as_ref().map(|r| r.session.cfg.system.is_some()).unwrap_or(false);
+        let level = |p: &Option<PathBuf>| p.as_ref().map(|p| ((rms_db(&tail_raw(p, 150)) + 60.0) / 60.0).clamp(0.0, 1.0)).unwrap_or(0.0);
+        let Some(rec) = c.rec.as_mut() else { continue };
+        let (mic, sys) = match &rec.current {
+            Some((f, _)) => (level(&Some(f.live_mic.clone())), level(&f.live_system)),
+            None => (0.0, 0.0),
+        };
+        let now = wall_us();
+        if sys > 0.12 {
+            rec.last_call_sound_us = now;
+        }
+        let silent_for = now.saturating_sub(rec.last_call_sound_us);
+        let paused = rec.current.is_none();
+        c.levels = Levels { mic, system: sys };
+        c.no_call_audio = meeting_like && !paused && silent_for > 10_000_000;
+        drop(c);
+        emit_state(&app);
+    });
+}

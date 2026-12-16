@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::{bail, Context};
+use anyhow::Context;
 use clap::{Parser, Subcommand, ValueEnum};
 
 use agentrec_core::{align, attach, bundle, import, schema, validate, Import};
@@ -34,6 +34,18 @@ enum Command {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// Start or stop recording in the running app (same as Ctrl+Alt+Shift+Space).
+    Toggle,
+    /// Toggle draw mode in the running app.
+    Draw,
+    /// Pause or resume the running recording.
+    Pause,
+    /// Mark this moment in the running recording.
+    Mark,
+    /// Show or hide the transcript overlay.
+    Overlay,
+    /// Show the control panel.
+    Panel,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -49,6 +61,12 @@ fn main() -> ExitCode {
         Command::Schema { kind } => cmd_schema(kind),
         Command::Attach { bundle, file } => cmd_attach(&bundle, &file),
         Command::Import { video, transcript, title, out } => cmd_import(&video, &transcript, title.as_deref(), out.as_deref()),
+        Command::Toggle => cmd_control("toggle"),
+        Command::Draw => cmd_control("draw"),
+        Command::Pause => cmd_control("pause"),
+        Command::Mark => cmd_control("mark"),
+        Command::Overlay => cmd_control("overlay"),
+        Command::Panel => cmd_control("panel"),
     };
     match result {
         Ok(code) => code,
@@ -117,6 +135,25 @@ fn cmd_attach(dir: &Path, file: &Path) -> anyhow::Result<ExitCode> {
 }
 
 fn cmd_import(video: &Path, transcript: &Path, title: Option<&str>, out: Option<&Path>) -> anyhow::Result<ExitCode> {
-    let _ = (video, transcript, title, out);
-    bail!("`agentrec import` is not wired yet: it needs agentrec_media::importer::import_media")
+    let out = out.map(Path::to_path_buf).unwrap_or_else(agentrec_media::pipeline::library_dir);
+    let dir = agentrec_media::importer::import_media(video, transcript, &out, title)?;
+    println!("{}", dir.display());
+    cmd_validate(&dir)
+}
+
+fn control_socket() -> PathBuf {
+    let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    dir.join("agentrec.sock")
+}
+
+fn cmd_control(action: &str) -> anyhow::Result<ExitCode> {
+    use std::io::{BufRead, BufReader, Write};
+    let path = control_socket();
+    let mut s = std::os::unix::net::UnixStream::connect(&path)
+        .map_err(|e| anyhow::anyhow!("agentrec is not running ({}: {e}). Start it with scripts/run-linux.sh", path.display()))?;
+    writeln!(s, "{action}")?;
+    let mut reply = String::new();
+    BufReader::new(s).read_line(&mut reply)?;
+    println!("{action}: {}", reply.trim());
+    Ok(ExitCode::SUCCESS)
 }

@@ -173,7 +173,8 @@ function finish(e) {
 	shapes.push(withOrigin(ann, d));
 	ops.push({ op: "add" });
 	render();
-	invoke("draw_commit", { ann }).catch(console.error);
+	const record = ann.points ? { ...ann, points: ann.points.map(([dx, dy, t]) => [Math.round(d.start[0] + dx), Math.round(d.start[1] + dy), t]) } : ann;
+	invoke("draw_commit", { ann: record }).catch(console.error);
 }
 canvas.addEventListener("pointerup", finish);
 canvas.addEventListener("pointercancel", () => { drag = null; sizeTag.style.display = "none"; render(); });
