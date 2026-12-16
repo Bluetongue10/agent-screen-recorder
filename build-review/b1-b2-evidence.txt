@@ -60,3 +60,8 @@ exit 1
 $ du -sh fixtures/bundles/*
 1.8M	fixtures/bundles/meeting.agentrec
 836K	fixtures/bundles/walkthrough.agentrec
+
+# B2 import check, Thu Dec 17 07:48:11 AEDT 2026
+$ agentrec import fixtures/video/demo.mp4 --transcript fixtures/transcripts/demo.srt --out /tmp/agentrec-import
+/tmp/agentrec-import/2026-12-17_0748_demo.agentrec
+ok: /tmp/agentrec-import/2026-12-17_0748_demo.agentrec (0 annotations, 2 frames, 0 words)

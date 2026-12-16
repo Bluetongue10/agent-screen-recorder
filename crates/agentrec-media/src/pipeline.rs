@@ -258,8 +258,10 @@ pub fn contact_sheet(bundle: &Path, frames: &[Frame], out_png: &Path) -> Result<
     let font = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf";
     for (i, f) in frames.iter().enumerate() {
         let label = format!("{}  {}  {}", f.id, fmt_mss(f.t), format!("{:?}", f.reason).to_lowercase());
+        let label_file = tmp.join(format!("t{:02}.txt", i + 1));
+        std::fs::write(&label_file, &label)?;
         let draw = if Path::new(font).exists() {
-            format!(",drawbox=x=0:y=ih-34:w=iw:h=34:color=0x0E1012@0.85:t=fill,drawtext=fontfile={font}:text='{label}':fontcolor=0x52EEBF:fontsize=18:x=12:y=h-26")
+            format!(",drawbox=x=0:y=ih-34:w=iw:h=34:color=0x0E1012@0.85:t=fill,drawtext=fontfile={font}:textfile={}:fontcolor=0x52EEBF:fontsize=18:x=12:y=h-26", label_file.display())
         } else {
             String::new()
         };
@@ -272,7 +274,7 @@ pub fn contact_sheet(bundle: &Path, frames: &[Frame], out_png: &Path) -> Result<
     let cols = frames.len().min(4);
     let rows = frames.len().div_ceil(cols);
     ffmpeg::run(&[
-        "-framerate", "1", "-i", &tmp.join("t%02d.png").to_string_lossy(),
+        "-framerate", "1", "-start_number", "1", "-i", &tmp.join("t%02d.png").to_string_lossy(),
         "-vf", &format!("tile={cols}x{rows}:padding=6:margin=6:color=0xF3F3EF"),
         "-frames:v", "1", "-update", "1", &out_png.to_string_lossy(),
     ])?;

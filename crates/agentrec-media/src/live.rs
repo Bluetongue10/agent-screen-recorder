@@ -48,10 +48,14 @@ pub struct LiveHandle {
 }
 
 impl LiveHandle {
-    /// Stops the pass and returns the measured speech-to-commit latencies in ms.
-    pub fn stop(mut self) -> Vec<u64> {
+    /// Signals the pass to stop without waiting, so a caller holding a lock the
+    /// update callback needs cannot deadlock. `done` gets the measured
+    /// speech-to-commit latencies in ms once the thread exits.
+    pub fn stop(mut self, done: impl FnOnce(Vec<u64>) + Send + 'static) {
         self.stop.store(true, Ordering::SeqCst);
-        self.thread.take().and_then(|t| t.join().ok()).unwrap_or_default()
+        if let Some(t) = self.thread.take() {
+            std::thread::spawn(move || done(t.join().unwrap_or_default()));
+        }
     }
 }
 
@@ -71,7 +75,8 @@ pub fn spawn(engine: Engine, src: Arc<Mutex<LiveSource>>, on_update: impl Fn(Vec
                     let mic = tail_raw(mic_path, WINDOW_MS);
                     let sys = s.system.as_ref().map(|p| tail_raw(p, WINDOW_MS)).unwrap_or_default();
                     let n = mic.len().max(sys.len());
-                    let audio_len_ms = std::fs::metadata(mic_path).map(|m| m.len() / 32).unwrap_or(0);
+                    let len = |p: &PathBuf| std::fs::metadata(p).map(|m| m.len() / 32).unwrap_or(0);
+                    let audio_len_ms = len(mic_path).max(s.system.as_ref().map(len).unwrap_or(0));
                     let window_start = s.seg_offset_ms + audio_len_ms.saturating_sub(n as u64 / 16);
                     let at = |v: &[f32], i: usize| v.get(i + v.len() - n.min(v.len())).copied().unwrap_or(0.0);
                     let mix: Vec<f32> = (0..n).map(|i| (at(&mic, i) + at(&sys, i)).clamp(-1.0, 1.0)).collect();

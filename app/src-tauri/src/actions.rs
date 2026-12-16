@@ -69,6 +69,8 @@ fn ensure_capsule(app: &AppHandle) {
     let _ = WebviewWindowBuilder::new(app, "capsule", WebviewUrl::App("capsule.html".into()))
         .title("agentrec capsule")
         .inner_size(760.0, 64.0)
+        .min_inner_size(760.0, 64.0)
+        .max_inner_size(760.0, 64.0)
         .position(((sw as f64 - 760.0) / 2.0).max(0.0), 16.0)
         .decorations(false)
         .resizable(false)
@@ -321,6 +323,7 @@ fn open_draw(app: &AppHandle, c: &mut Core) -> Result<()> {
         .title("agentrec draw")
         .inner_size(d.width as f64, d.height as f64)
         .position(0.0, 0.0)
+        .fullscreen(true)
         .decorations(false)
         .resizable(false)
         .always_on_top(true)
@@ -452,14 +455,14 @@ fn stop_and_process(app: &AppHandle, c: &mut Core) -> Result<()> {
         stop_segment(&mut rec)?;
     }
     if let Some(live) = rec.live.take() {
-        let lat = live.stop();
-        let mut sorted = lat.clone();
-        sorted.sort();
-        let q = |f: f32| sorted.get(((sorted.len() as f32 - 1.0) * f) as usize).copied();
-        let _ = std::fs::write(
-            rec.session.work_dir.join("live-latency.json"),
-            serde_json::to_vec_pretty(&json!({ "words": lat.len(), "median_ms": q(0.5), "p90_ms": q(0.9), "max_ms": sorted.last(), "all_ms": lat }))?,
-        );
+        let path = rec.session.work_dir.join("live-latency.json");
+        live.stop(move |lat| {
+            let mut sorted = lat.clone();
+            sorted.sort();
+            let q = |f: f32| sorted.get(((sorted.len() as f32 - 1.0) * f) as usize).copied();
+            let v = json!({ "words": lat.len(), "median_ms": q(0.5), "p90_ms": q(0.9), "max_ms": sorted.last(), "all_ms": lat });
+            let _ = std::fs::write(path, serde_json::to_vec_pretty(&v).unwrap_or_default());
+        });
     }
     rec.session.save()?;
     close(app, "capsule");

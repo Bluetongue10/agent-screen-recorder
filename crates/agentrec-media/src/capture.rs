@@ -114,7 +114,8 @@ impl FfmpegCapture {
                 s("-fragment_size"), s("1920"), s("-sample_rate"), s("48000"), s("-channels"), s("1"), s("-i"), src.clone(),
             ]),
             MicInput::File(p) => a.extend([
-                s("-thread_queue_size"), s("1024"), s("-re"), s("-ss"), format!("{:.3}", mic_offset_ms as f64 / 1000.0),
+                s("-thread_queue_size"), s("1024"), s("-re"),
+                s("-ss"), format!("{:.3}", (mic_offset_ms % audio_len_ms(p).max(1)) as f64 / 1000.0),
                 s("-use_wallclock_as_timestamps"), s("1"), s("-i"), p.to_string_lossy().into_owned(),
             ]),
         }
@@ -192,6 +193,17 @@ impl Drop for FfmpegCapture {
     fn drop(&mut self) {
         let _ = self.stop_segment();
     }
+}
+
+fn audio_len_ms(p: &Path) -> u64 {
+    Command::new("ffprobe")
+        .args(["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0"])
+        .arg(p)
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<f64>().ok())
+        .map(|s| (s * 1000.0) as u64)
+        .unwrap_or(u64::MAX)
 }
 
 /// Read the last `ms` of a growing 16 kHz s16le raw file.
