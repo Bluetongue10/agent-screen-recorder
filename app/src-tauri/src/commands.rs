@@ -288,3 +288,8 @@ pub fn import_media(app: AppHandle, video: String, transcript: String) -> R<Stri
     let _ = app.emit("library", ());
     Ok(dir.to_string_lossy().into_owned())
 }
+
+#[tauri::command]
+pub fn media_base() -> String {
+    crate::media::base()
+}

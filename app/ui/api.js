@@ -16,6 +16,14 @@ export function fileUrl(absPath) {
 	return tauri ? tauri.core.convertFileSrc(absPath) : mock.fileUrl(absPath);
 }
 
+const mediaBase = tauri ? await tauri.core.invoke("media_base").catch(() => "") : "";
+
+/** Video and caption tracks go over the app's local HTTP server; WebKitGTK cannot play media from the asset scheme. */
+export function mediaUrl(absPath) {
+	if (!absPath) return "";
+	return mediaBase ? mediaBase + absPath.split("/").map(encodeURIComponent).join("/") : fileUrl(absPath);
+}
+
 export function joinPath(dir, rel) {
 	return rel.startsWith("/") ? rel : `${dir.replace(/\/$/, "")}/${rel}`;
 }

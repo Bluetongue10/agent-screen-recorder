@@ -1,4 +1,4 @@
-import { invoke, fileUrl, joinPath, fmtTime, esc } from "./api.js";
+import { invoke, fileUrl, mediaUrl, joinPath, fmtTime, esc } from "./api.js";
 
 const TARGETS = { claude: "Claude Code", codex: "Codex", cursor: "Cursor" };
 const DEFAULT_TASK = "Fix the issues marked in the recording.";
@@ -102,7 +102,7 @@ export async function renderReview(main, path, ctx) {
 	const frameLane = `<div class="lane"><span class="ln">Frames</span><div class="tr">${frames.map((f) => `<i class="fr" style="left:${(f.t / dur) * 100}%" title="${esc(f.id)} · ${esc(f.reason)}"></i>`).join("")}</div></div>`;
 	const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => `<span>${fmtTime(f * dur)}</span>`).join("");
 
-	const captions = m.captions ? fileUrl(joinPath(path, m.captions)) : "";
+	const captions = m.captions ? mediaUrl(joinPath(path, m.captions)) : "";
 	main.innerHTML = `<div class="review">
 		<div class="rv-head">
 			<div class="tl">
@@ -114,7 +114,7 @@ export async function renderReview(main, path, ctx) {
 		</div>
 		<div class="rv-left">
 			<div class="player" id="player">
-				<video id="video" controls preload="metadata" src="${esc(fileUrl(joinPath(path, m.video.file)))}">${captions ? `<track kind="captions" label="Transcript" srclang="${esc(tr?.language || "en")}" src="${esc(captions)}" default>` : ""}</video>
+				<video id="video" controls preload="metadata" crossorigin="anonymous" src="${esc(mediaUrl(joinPath(path, m.video.file)))}">${captions ? `<track kind="captions" label="Transcript" srclang="${esc(tr?.language || "en")}" src="${esc(captions)}" default>` : ""}</video>
 			</div>
 			<div class="card timeline">
 				<div class="tracks" id="tracks">${lanes}${annLane}${frameLane}<div class="playhead" id="playhead" style="left:74px"></div></div>

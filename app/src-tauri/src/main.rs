@@ -1,6 +1,7 @@
 mod actions;
 mod commands;
 mod hotkeys;
+mod media;
 mod state;
 
 use std::sync::{Arc, Mutex};
@@ -40,9 +41,11 @@ fn main() {
             commands::set_mark_label,
             commands::attach_transcript,
             commands::import_media,
+            commands::media_base,
         ])
         .setup(|app| {
             let handle = app.handle().clone();
+            media::serve();
             WebviewWindowBuilder::new(app, "panel", WebviewUrl::App("index.html".into()))
                 .title("agentrec")
                 .inner_size(1280.0, 800.0)

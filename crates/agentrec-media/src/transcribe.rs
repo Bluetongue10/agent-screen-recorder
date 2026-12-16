@@ -79,6 +79,11 @@ impl Session {
             progress(end as f32 / pcm.len() as f32);
             start = end;
         }
+        let total_ms = pcm.len() as u64 / 16;
+        for w in &mut out {
+            w.end_ms = w.end_ms.min(total_ms);
+            w.start_ms = w.start_ms.min(w.end_ms);
+        }
         Ok(out)
     }
 

@@ -99,7 +99,10 @@ fn finalise_video(s: &RecordingSession, tl: &Timeline, out: &Path) -> Result<()>
         );
         concat_in += &format!("[v{i}]");
         for a in 0..n_audio {
-            let norm = format!("aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=mono,apad,atrim=end={d:.3},asetpts=PTS-STARTPTS[a{i}_{a}];");
+            let samples = ((stop - v0) * 48) / 1000;
+            let norm = format!(
+                "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=mono,asetpts=N/SR/TB,apad,atrim=end_sample={samples},asetpts=PTS-STARTPTS[a{i}_{a}];"
+            );
             match ffmpeg::stream_span(&seg.files.video, &format!("a:{a}"))? {
                 None => graph += &format!("anullsrc=r=48000:cl=mono,{norm}"),
                 Some((a0, _)) => {

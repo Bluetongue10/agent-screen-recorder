@@ -3,12 +3,14 @@
 # validated bundle in Review. Launches the release app itself.
 #   scripts/check-e2e.sh walkthrough   # narration, a box, an arrow, a mark, a pause
 #   scripts/check-e2e.sh meeting       # same, plus the fixture call into `speakers`
+#   AGENTREC_FAKE_MIC= scripts/check-e2e.sh meeting   # call only; the mic is the real (silent) null source
 # Output: build-review/e2e-<mode>-evidence.txt and e2e-<mode>-*.png
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mode="${1:-walkthrough}"
 export DISPLAY="${DISPLAY:-:12}" WEBKIT_DISABLE_DMABUF_RENDERER=1 AGENTREC_REPO="$PWD"
-export AGENTREC_FAKE_MIC="${AGENTREC_FAKE_MIC:-fixtures/audio/narration.wav}"
+export AGENTREC_FAKE_MIC="${AGENTREC_FAKE_MIC-fixtures/audio/narration.wav}"
+fake="$AGENTREC_FAKE_MIC"; [ -n "$fake" ] || unset AGENTREC_FAKE_MIC
 lib="${AGENTREC_LIBRARY:-$HOME/Recordings/agentrec}"
 out="build-review/e2e-$mode-evidence.txt"
 agentrec=target/release/agentrec
@@ -20,6 +22,7 @@ panel_shot() {
 }
 
 live=false; [ "$mode" = meeting ] && live=true
+rm -f /tmp/agentrec-call.txt
 mkdir -p ~/.config/agentrec
 echo "{\"mode\":\"$mode\",\"system_audio\":$live,\"live\":$live,\"overlay_layout\":\"side\"}" > ~/.config/agentrec/settings.json
 pkill -x agentrec-app || true; pkill -x paplay || true; sleep 1
@@ -30,7 +33,8 @@ before=$(ls -d "$lib"/*.agentrec 2>/dev/null | sort || true)
 
 {
 echo "# agentrec end-to-end check, mode=$mode, $(date)"
-echo "AGENTREC_FAKE_MIC=$AGENTREC_FAKE_MIC (played in real time into the agentrec_fakemic sink; its monitor is the mic)"
+clock0="$(date +%s.%N) $(cut -d' ' -f1 /proc/uptime)"
+if [ -n "$fake" ]; then echo "AGENTREC_FAKE_MIC=$fake (paced in real time into a FIFO that capture reads like a pulse source)"; else echo "mic: the real PulseAudio default source (the silent 'mic' null source on this machine)"; fi
 xdotool key ctrl+alt+shift+space; echo "start: xdotool key ctrl+alt+shift+space"
 sleep 1.2; shot "e2e-$mode-countdown"
 sleep 2.3
@@ -65,12 +69,13 @@ for i in $(seq 1 150); do
   sleep 2
 done
 echo "bundle ready at $(date +%T): $new"
+python3 -c "w0,u0='$clock0'.split(); import time; w1=time.time(); u1=float(open('/proc/uptime').read().split()[0]); j=(w1-float(w0))-(u1-float(u0)); print(f'clock check: wall clock moved {j:+.1f} s relative to uptime during the run' + (' (JUMP: durations in this run are not trustworthy)' if abs(j) > 1 else ''))"
 pkill -x paplay || true; sleep 1; cat /tmp/agentrec-call.txt 2>/dev/null || true
 sleep 3; panel_shot "e2e-$mode-review"
 $agentrec validate "$new"
-python3 - "$new" "$mode" <<'PY'
+python3 - "$new" "$mode" "$fake" <<'PY'
 import json, subprocess, sys, os, re
-b, mode = sys.argv[1], sys.argv[2]
+b, mode, fake = sys.argv[1], sys.argv[2], sys.argv[3]
 m = json.load(open(f"{b}/manifest.json")); t = json.load(open(f"{b}/transcript.json"))
 s = json.load(open(os.path.join(os.path.dirname(b), ".work", m["id"], "session.json")))
 fails = []
@@ -82,15 +87,25 @@ def probe(p):
 segs = s["segments"]
 first = [float(subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0","-show_entries","packet=pts_time","-of","csv=p=0",x["files"]["video"]]).decode().split()[0]) for x in segs]
 wall_ff = sum(x["stop_wall_us"]/1e6 - f for x, f in zip(segs, first))
-vid = probe(f"{b}/video.mp4")
+for x in segs:
+    pts = sorted(float(v) for v in subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0","-show_entries","packet=pts_time","-of","csv=p=0",x["files"]["video"]]).decode().split())
+    # ffmpeg's encoder warm-up leaves one gap right after the first frame; later gaps mean the machine stalled.
+    gaps = [(round(b2-a2,1), round(a2-pts[0],1)) for a2,b2 in zip(pts,pts[1:]) if b2-a2 > 0.5 and a2 > pts[0]]
+    print(f"{os.path.basename(x['files']['video'])}: {len(pts)} frames over {pts[-1]-pts[0]:.1f} s; stalls after the first frame (length s, at s): {gaps or 'none'}" + (" <- machine stalled; see dmesg virtio_balloon" if gaps else ""))
+vid = float(subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=duration","-of","csv=p=0",f"{b}/video.mp4"]).decode().split()[0])
+fmt = probe(f"{b}/video.mp4")
+check(fmt - vid <= 0.1, f"container duration {fmt:.3f} s is within 100 ms of the video stream (captions and audio end with the video)")
 print(f"segments {len(segs)}, pauses {m['pauses']}, start latency per segment {[round(f - x['spawn_wall_us']/1e6, 3) for x, f in zip(segs, first)]} s")
-check(abs(vid - wall_ff) <= 0.1, f"B4 video.mp4 {vid:.3f} s vs wall clock minus pauses from first frame {wall_ff:.3f} s (diff {abs(vid-wall_ff)*1000:.0f} ms, limit 100)")
+check(abs(vid - wall_ff) <= 0.1, f"B4 video.mp4 video stream {vid:.3f} s vs wall clock minus pauses from first frame {wall_ff:.3f} s (diff {abs(vid-wall_ff)*1000:.0f} ms, limit 100)")
 streams = subprocess.check_output(["ffprobe","-v","error","-show_entries","stream=codec_type,codec_name","-of","csv=p=0",f"{b}/video.mp4"]).decode().split()
 print("video.mp4 streams:", streams)
 def vol(p):
     e = subprocess.run(["ffmpeg","-hide_banner","-i",p,"-af","volumedetect","-f","null","-"],capture_output=True,text=True).stderr
     return float(re.search(r"mean_volume: (\S+) dB", e).group(1))
-check(vol(f"{b}/audio/mic.wav") > -60, f"B4 audio/mic.wav mean {vol(f'{b}/audio/mic.wav')} dB")
+if fake:
+    check(vol(f"{b}/audio/mic.wav") > -60, f"B4 audio/mic.wav mean {vol(f'{b}/audio/mic.wav')} dB")
+else:
+    print(f"mic.wav mean {vol(f'{b}/audio/mic.wav')} dB (silent null source; mic speech checks skipped)")
 if mode == "meeting":
     check(vol(f"{b}/audio/system.wav") > -60, f"B4 audio/system.wav mean {vol(f'{b}/audio/system.wav')} dB (non-silent)")
 def norm(w): return re.sub(r"[^a-z0-9']", "", w.lower())
@@ -108,7 +123,7 @@ ref = open("fixtures/audio/narration.txt").read().split()
 heard = [w for w in ref if norm(w) in {norm(x) for x in mic}]
 w_all = wer(ref[:len(mic)+8], mic)
 print(f"mic words {len(mic)}: {' '.join(mic)}")
-check(len(mic) > 10, f"B5 mic transcript has {len(mic)} words; WER vs narration.txt prefix {w_all*100:.1f}% (pause cuts some reference words, so this overcounts)")
+if fake: check(len(mic) > 10, f"B5 mic transcript has {len(mic)} words; WER vs narration.txt prefix {w_all*100:.1f}% (pause cuts some reference words, so this overcounts)")
 if mode == "meeting":
     sysw = [w["text"] for w in t["words"] if w["track"] == "system"]
     print(f"system words {len(sysw)}: {' '.join(sysw[:40])} ...")
@@ -122,7 +137,9 @@ check(any(mk.get("at") == [1300,420] for mk in marks), f"B6 pointer mark at {[mk
 check(len(marks) >= 2, f"marks in manifest: {[(mk['id'], mk['t'], mk.get('at')) for mk in marks]}")
 check(box is not None and box["t_cleared"] is not None, f"freeze-and-mark: box t_cleared {box and box['t_cleared']} set when draw mode ended")
 frames = m["frames"]
-check(any(f["reason"] == "mark" for f in frames) and any("a1" in f["annotations"] for f in frames), f"B5 {len(frames)} key frames, reasons {sorted({f['reason'] for f in frames})}, contact sheet {m.get('contact_sheet')}")
+in_frames = {a for f in frames for a in f["annotations"]}
+ann_ids = [a["id"] for a in m["annotations"]]
+check(all(i in in_frames for i in ann_ids) and m.get("contact_sheet"), f"B5 every annotation and mark is in a key frame: {[(f['id'], f['t'], f['reason'], f['annotations']) for f in frames]}, contact sheet {m.get('contact_sheet')}")
 lat = os.path.join(os.path.dirname(b), ".work", m["id"], "live-latency.json")
 if os.path.exists(lat):
     L = json.load(open(lat)); print(f"B7 live pass committed {L['words']} words; speech-to-commit latency median {L['median_ms']} ms, p90 {L['p90_ms']} ms, max {L['max_ms']} ms")
