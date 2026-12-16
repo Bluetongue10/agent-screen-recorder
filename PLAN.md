@@ -8,12 +8,19 @@ The goal is a desktop tool that records the screen while the user narrates and d
 
 1. **The Hex the brief names is retired.** `kitlangton/Hex` (Swift, MIT) says "This Swift app is no longer maintained" and points to `anomalyco/hex`. It has no library product, CLI, URL scheme, or XPC. It throws away all timing and keeps only pasted text. Evidence: `Hex/README.md:3`, `TranscriptionClient.swift:272-277`, and `ParakeetClient.swift:128-130` in a clone at 3e30072.
 2. **Its Rust successor already does most of this product.** `anomalyco/hex` is MIT, version 3.8.1, with its head commit on 2026-12-16. Its "Annotate" feature records the screen while you draw and talk on macOS, Windows, and Linux. It writes a `.hexannotation` folder holding `annotation.json`, `summary.md`, `frames/`, a contact sheet, `recording.mp4`, and `audio.wav`, with word-timed transcripts (`docs/hex-annotation.md`). It also ships an agent skill (`skills/hex-annotate/SKILL.md`). Upstream does not take pull requests (`README.md:167`).
-3. **Hex Annotate still misses parts of the spec.** It has no box or spotlight tool. Its shapes are recognized from freehand red ink (`crates/router/src/model.rs:489-499`). The colour is fixed (`crates/capture/src/render.rs:10`). There is no undo and no JSON Schema. Its router delivers only to OpenCode (`crates/router/src/lib.rs:1`). Its skill installer covers OpenCode, Claude Code, Codex, and Pi but not Cursor, and it sits behind a Labs flag. Recording needs the whole Hex app, which is about 557k lines in `src/` and ships a release every few days.
+3. **Hex Annotate still misses parts of the spec.**
+   - It has no box or spotlight tool. Its shapes are recognized from freehand red ink (`crates/router/src/model.rs:489-499`).
+   - The colour is fixed (`crates/capture/src/render.rs:10`).
+   - A grep found no undo. There is no JSON Schema.
+   - Its router delivers only to OpenCode (`crates/router/src/lib.rs:1`). Claude Code and Codex users paste from the clipboard or point the agent at `summary.md` (`site/src/annotate-page.ts:17-19`). Cursor works the same way. That handoff is the same as our planned MVP's, so handoff is not a gap today.
+   - Recording needs the whole Hex app. That app is about 557k lines in `src/` and ships a release every few days. Annotate itself is about 36k lines in `crates/capture` plus about 22k in `src/capture_host*`.
+   - Upstream takes no pull requests but invites issues and says "our agents usually turn it around fast" (`README.md:167-168`).
+   - Nobody in this research ran Hex. Its three-OS support is read from docs and source.
 4. **Other agent-oriented recorders exist.** Loom "Record for agent" is cloud-only, in open beta, limited to Business + AI and Enterprise plans, and capped at 5 minutes. It writes a markdown agent prompt with keyframes, a transcript quote, timestamps, and clicks, and its drawings appear in the keyframes. MarkuprPlus (MIT, macOS and Windows) draws on the live screen and writes `feedback-report.md`, `metadata.json`, and marked PNGs. watch-mcp, Clipy, Klipr, and Builder.io Clips hand off frames and transcripts through MCP. None of them covers Linux Wayland with boxes, spotlight, and a typed event log.
 5. **Agents read frames and text, not video.**
    - Claude Code reads PNG, JPEG, GIF, and WebP and documents no video input.
    - Codex documents only PNG and JPEG input.
-   - Cursor, which SpaceX renamed Grok Build on 2026-11-30, takes images, and its staff say video is "building and testing internally".
+   - Cursor takes images, and its staff say video is "building and testing internally". SpaceX renamed it Grok Build, as reported by Dealroom on 2026-11-30.
    - Only Gemini takes video natively.
    - Claude's high-resolution tier (Claude 4.7 and later) caps an image at a 2576 px long edge and 4784 visual tokens. A 1920x1080 frame is not resized there and costs 2691 tokens. Above 20 images per request, a stricter per-image limit applies.
 
@@ -23,16 +30,16 @@ The trail, with evidence pointers, is in `.audit/plan.tsv` (local, not committed
 
 | Decision | Why |
 |---|---|
-| Run a 1-week M0 trial of Hex Annotate before building | It covers most of the spec. The gaps (boxes, spotlight, Cursor, schema, standalone) need to be confirmed as real pain first |
+| Run a 1-week M0 trial of Hex Annotate before building, with the criteria written down first | It covers most of the spec. The gaps (boxes, spotlight, colours, schema, standalone recording) need to be confirmed as real pain. Filing upstream issues for the missing tools is a third option next to build and fork |
 | If M0 says build, the core is a Rust library plus CLI with per-OS backends | Capture is per-OS in every app studied (Hex, Cap, screenpipe, OBS). One core writes every bundle, so the format cannot drift between OSes |
 | Overlays are native windows driven from Rust, not webviews | Handy needs NSPanel, gtk-layer-shell, and WebKitGTK workarounds, and still gets "half-transparent ghost" pixels. Electron documents `setAlwaysOnTop` as not supported on Wayland |
 | Tauri 2 only for ordinary windows (tray, settings, onboarding, library) | These windows are opaque and ordinary. The core does not depend on the shell |
 | Transcribe with transcribe.cpp and Parakeet TDT 0.6B v3 on every OS | This is the engine Rust Hex and Handy use. It is MIT and runs on Metal, Vulkan, CUDA, and CPU. Its C API returns word rows in int64 ms. One engine means one tokenizer and one word-assembly routine |
 | Transcribe after recording stops, not live | Parakeet runs about 14x real time on CPU on a 2020 laptop (Handy catalog). Batch is simpler and makes word times final |
 | One clock: integer ms from the first video frame | An agent can seek `video.mp4` with any `t`. The audio offset is internal |
-| One pixel space: video pixels, which equal key-frame pixels | Coordinates in the manifest are exact in the image the agent opens. Default long edge is 1920 px, which Claude's high-res tier does not resize |
+| One pixel space: video pixels, which equal key-frame pixels | The default long edge is 1920 px. Claude's high-res tier does not resize that, so coordinates match the image the model sees. The standard tier resizes 1920x1080 to 1456x819, Claude Code's Read downscales large images, and nobody has checked Codex or Grok Build. The manifest records the frame size so an agent can rescale |
 | Annotations are a tagged union by `kind` (`ink`, `box`, `arrow`, `spotlight`) | The user picks a tool, so the record names the tool. Hex has to guess shapes from freehand ink |
-| `video.ink` says whether the overlay is in the video | macOS and Windows can exclude the overlay from capture. Linux portals cannot. One field replaces per-OS reader logic |
+| `video.ink` says whether the overlay is in the video | macOS and Windows can exclude the overlay from capture. The Linux ScreenCast portal has no exclusion option, so we expect monitor casts to include layer-shell and XWayland overlays. Nobody has tested that yet, and the M0 spike checks it. One field replaces per-OS reader logic |
 | Handoff in the MVP is a folder plus a "copy prompt" | Every agent reads files by path. MCP and skill installers come later and read the same folder |
 
 ## Architecture
@@ -64,7 +71,8 @@ The trail, with evidence pointers, is in `.audit/plan.tsv` (local, not committed
 |            |        COSMIC); X11 override-redirect + XShape;        |
 |            |        GNOME: freeze-and-mark, opt-in XWayland ink     |
 +------------+--------------------------------------------------------+
-| hotkeys    | macOS: RegisterEventHotKey (no Input Monitoring)       |
+| hotkeys    | macOS: RegisterEventHotKey (likely no Input Monitoring;|
+|            |        inferred, not documented)                       |
 | (per OS)   | Windows: RegisterHotKey; Linux: GlobalShortcuts portal |
 |            | (GNOME 48+, KDE), XGrabKey, or a desktop keybinding    |
 |            | that runs `agentrec toggle`                            |
@@ -223,6 +231,9 @@ The first spike decides whether a GNOME Shell extension can give live ink instea
 - macOS uses transcribe.cpp on Metal. Windows and Linux use transcribe.cpp on Vulkan with a CPU fallback. Every OS uses the same GGUF model, pinned by Hugging Face revision and SHA-256, downloaded on first run.
 - The default model is Parakeet TDT 0.6B v3 (CC-BY-4.0, 25 European languages). It scores 4.83% FLEURS English WER and runs 13.7x real time on CPU on a Ryzen 4750U (Handy catalog).
 - Parakeet Unified English scores better (3.99%) but uses the NVIDIA Open Model License. Review that license before making it the default.
+- v3 quality varies a lot by language. In Handy's catalog, FLEURS WER is 3.65% for Spanish and 5.30% for French, but 18.64% for Danish and 35.33% for Greek (`src-tauri/src/catalog/catalog.json`).
+- transcribe.cpp's Parakeet docs warn that v3 "can drift into English on accented spontaneous speech", and French WER on full talks rises from 12.4% to 17.7%.
+- Narration in English is the safe default. Other languages need a test on real narration.
 - Whisper large-v3-turbo is opt-in for other languages.
 - Rust Hex can be an optional backend later through its local `/transcriptions` API with timestamps. That API sits behind a Labs flag and is version 6 of its wire format, so it cannot be the default.
 - Parity is checked by golden tests. Fixed WAVs go through every OS and backend, then words and times are diffed with a tolerance set in advance. The schema is identical by construction. Text and times may differ slightly between GPU backends, and nobody has measured by how much.
@@ -240,8 +251,16 @@ The MVP includes:
 - `agentrec validate`.
 - A signed, notarized DMG.
 
+Compared with Hex Annotate today, the MVP gives up:
+- Windows and Linux.
+- Window capture.
+- Auto-crop to the active window.
+- Click and app-change events.
+- An agent skill.
+
 These wait until later:
 - Windows and Linux (M5, M6).
+- A detail crop around each mark, grabbed at source resolution. Frames at 1920 px shrink a 3024 px Retina display, and small code text may become hard to read.
 - Window and region capture, and multi-display recording.
 - System audio.
 - Click and keystroke events, which need Input Monitoring on macOS.
@@ -260,10 +279,10 @@ The estimates are guesses for one engineer who knows Rust, about 16 weeks in tot
 
 | # | Milestone | Exit check |
 |---|---|---|
-| M0 | Premise check, 1 wk. Use Hex Annotate on 3 real bugs with Claude Code, Codex, and Cursor. Start the GNOME overlay spike | A written build, extend, or adopt decision, with the gaps that hurt |
+| M0 | Premise check, 1 wk. Write the criteria first: which missing tools block real work, and whether the agents answer correctly from Annotate bundles. Use Hex Annotate on 3 real bugs with Claude Code, Codex, and Cursor. File upstream issues for the missing tools. Start the GNOME overlay spike, and check whether portal casts include the overlay | A written build, fork, wait-for-upstream, or adopt decision, scored against the criteria |
 | M1 | Format and core, 2 wk. Rust types, generated schema, validator, README renderer, frame selection, contact sheet, built against hand-made fixture bundles. Agent eval: 3 fixtures with 5 questions each | Validator passes the fixtures, and each agent answers at least 13 of 15 correctly |
 | M2 | Transcription, 1 wk. transcribe-cpp + Parakeet v3, model download with hash check, transcript.json | Golden-WAV test green on macOS. Real-time factor measured and explained |
-| M3 | macOS capture and overlay, 3 wk. SCK + AVAssetWriter + mic on one clock, overlay per display, tools, hotkeys, exclusion | Sync test: on-screen ms clock, box drawn, and "now" spoken agree within one frame (33 ms) after 10 minutes |
+| M3 | macOS capture and overlay, 3 wk. SCK + AVAssetWriter + mic on one clock, overlay per display, tools, hotkeys, exclusion | Sync test after 10 minutes. An on-screen ms clock and a drawn box agree within one frame (33 ms). A spoken "now" agrees within 100 ms, because word times resolve to about 80 ms (inferred from the encoder frame rate) |
 | M4 | macOS MVP, 2 wk. Onboarding for permissions, capsule, copy prompt, signing and notarization | 10 real recordings used with agents, with the issues logged |
 | M5 | Linux, 4 wk. X11, KDE, and wlroots live ink. GNOME per the spike. Portal restore tokens. Vulkan/CPU transcription | M1 to M3 checks pass on Ubuntu GNOME, Fedora KDE, Sway, and X11. Transcript parity within tolerance |
 | M6 | Windows, 3 wk. WGC + Media Foundation + WDA exclusion + layered overlay + RegisterHotKey | Same checks on Windows 11 |
@@ -276,11 +295,14 @@ Linux comes before Windows because Linux is a firm requirement and has the most 
 - **Redundancy.** Hex Annotate and Loom "Record for agent" may already be good enough. Mitigation: M0.
 - **transcribe.cpp churn.** It is version 0.6.0, about six months old, with 30 releases, and Hex carries 5 patches on a fork. Mitigation: pin the version, wrap it behind our own engine trait, and keep whisper.cpp or sherpa-onnx as fallbacks.
 - **Cross-backend numeric drift.** The same model on Metal, Vulkan, and CPU may produce slightly different words or times. Mitigation: tolerance-based golden tests, and record the backend in transcript.json.
-- **macOS TCC friction.** Screen Recording consent comes back monthly, and grants tie to the signing identity. Mitigation: use the picker, a stable Developer ID from day one, and onboarding that explains both.
+- **macOS TCC friction.** Screen Recording consent comes back monthly, and grants tie to the signing identity. The picker avoids the "bypass the private window picker" alert. Whether it also avoids the monthly prompt is unconfirmed. Mitigation: use the picker, a stable Developer ID from day one, and onboarding that explains both.
+- **Frame legibility.** 1920 px frames shrink Retina captures, and the standard Claude tier and other agents shrink them further. Mitigation: per-mark detail crops (later list), and the agent eval in M1 includes small-text questions.
+- **Hex dependence.** Even if we build, our transcription engine and much of the design follow Hex and Handy, which both change weekly. Mitigation: pin versions and keep our own schema.
 - **SCK quirks.** Apple does not document which clock frame timestamps use. A forum report says `captureMicrophone` plus `SCRecordingOutput` corrupts the MP4. `NSWindow.sharingType = .none` does not hide windows from SCK on macOS 15.4 and later. Mitigation: AVAssetWriter, filter exclusion by window ID, and a measured clock test in M3.
 - **Windows yellow border.** Turning it off needs `graphicsCaptureWithoutBorder` consent, which may need a packaged app. Mitigation: accept the border in v1.
 - **Linux encode stack.** PipeWire DMA-BUF, VA-API, and NVIDIA quirks. Hex spends about 3,600 lines on this. Mitigation: an x264 CPU fallback, and budget M5 at 4 weeks.
-- **Agent limits keep moving.** Claude's high-res tier arrived and Cursor became Grok Build in 2026. Mitigation: frame count and size are settings, and the manifest records them.
+- **Agent limits keep moving.** Claude's high-res tier arrived and Cursor became Grok Build in 2026.
+- **Nothing was run.** Every Hex, Handy, and transcribe.cpp claim comes from reading docs and source. M0 and M2 are the first runs. Mitigation: frame count and size are settings, and the manifest records them.
 - **Privacy.** Recordings capture secrets. Mitigation: bundles stay local, "copy prompt" shares only paths, and redaction is planned.
 - **Model licences.** CC-BY-4.0 needs attribution in the app and in transcript.json. The NVIDIA Open Model License needs review.
 
@@ -292,7 +314,7 @@ Each question has a default the plan already assumes.
 2. Will you run the M0 week with Hex Annotate before we build? Default: yes.
 3. Ink in the video. Default: clean video plus inked frames on macOS and Windows, inked video on Linux. Alternative: always burn ink in.
 4. Which agents matter most, and do you want an MCP server in the MVP? Default: folder plus copy prompt, MCP later.
-5. Languages. Default: Parakeet v3, 25 European languages. Is English-only fine, or are other languages needed?
+5. Languages. Default: English first, on Parakeet v3. v3 covers 25 European languages, but quality varies a lot by language (Greek WER is 35%). Is English-only fine, or are other languages needed?
 6. Distribution and licence. Default: direct download, open source under MIT.
 7. Platform floor. Default: macOS 15+, Apple silicon first. Intel Macs would get CPU-only transcription.
 8. Product name. "agentrec" is a placeholder used in schema ids.
