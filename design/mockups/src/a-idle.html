@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="mockup-size" content="1280x800">
+<title>Control panel, idle (Walkthrough selected)</title>
+<link rel="stylesheet" href="system.css">
+<style>
+	.app { width: 1280px; height: 800px; display: flex; flex-direction: column; border: 0; }
+	.cols { flex: 1; display: flex; min-height: 0; }
+
+	aside { width: 248px; flex: none; background: var(--paper-2); border-right: 1px solid var(--rule); display: flex; flex-direction: column; }
+	aside .hd { display: flex; align-items: center; justify-content: space-between; padding: 18px 16px 10px; }
+	.rec-item { display: flex; gap: 10px; padding: 10px 16px; border-top: 1px solid rgba(14,16,18,.06); }
+	.rec-item .th { width: 46px; height: 30px; flex: none; border: 1px solid var(--ink); position: relative; overflow: hidden; }
+	.rec-item .th.meet { background: var(--ink-2); }
+	.rec-item .th.meet i { position: absolute; width: 12px; height: 9px; top: 4px; }
+	.rec-item .tt { font-size: 12.5px; font-weight: 550; line-height: 1.25; letter-spacing: -.005em; }
+	.rec-item .mt { font-family: var(--f-mono); font-size: 10.5px; color: var(--muted); margin-top: 3px; display: flex; gap: 6px; align-items: center; }
+	aside .foot { margin-top: auto; padding: 14px 16px 16px; border-top: 1px solid var(--rule); display: flex; flex-direction: column; gap: 10px; }
+	aside .path { font-family: var(--f-mono); font-size: 10.5px; color: var(--graphite); display: flex; gap: 6px; align-items: center; }
+
+	main { flex: 1; position: relative; overflow: hidden; }
+	.head { position: absolute; left: 40px; top: 30px; width: 420px; }
+	.head h1 { font-size: 46px; line-height: 1; margin: 16px 0 10px; letter-spacing: -.02em; }
+	.head p { font-size: 14px; color: var(--graphite); white-space: nowrap; }
+
+	.modes { position: absolute; right: 40px; top: 34px; display: flex; gap: 12px; }
+	.mode { width: 232px; padding: 14px 14px 12px; border-radius: 14px; background: rgba(255,255,255,.7); border: 1px solid var(--rule); position: relative; }
+	.mode.on { background: #FFFFFF; border: 1.5px solid var(--ink); box-shadow: 0 0 0 4px rgba(82,238,191,.28), var(--shadow-card); }
+	.mode .r { position: absolute; right: 12px; top: 14px; width: 14px; height: 14px; border: 1.5px solid var(--muted); border-radius: 3px; }
+	.mode.on .r { border-color: var(--ink); background: var(--ink); box-shadow: inset 0 0 0 3px #FFFFFF; }
+	.mode .t { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
+	.mode .d { font-size: 12px; color: var(--graphite); margin: 5px 0 9px; }
+	.mode .f { display: flex; gap: 5px; flex-wrap: wrap; }
+
+	.diagram { position: absolute; left: 40px; top: 186px; width: 952px; height: 520px; }
+	.diagram svg.lines { position: absolute; inset: 0; overflow: visible; }
+	.col-in { position: absolute; left: 0; top: 0; width: 292px; }
+	.in { position: absolute; left: 0; width: 292px; padding: 12px 14px; }
+	.in .row { display: flex; align-items: center; gap: 10px; }
+	.in .lab { display: flex; align-items: center; justify-content: space-between; margin-bottom: 9px; }
+	.thumb { width: 96px; height: 60px; border: 1px solid var(--ink); position: relative; flex: none; overflow: hidden; }
+	.thumb .w1 { position: absolute; left: 12px; top: 10px; width: 52px; height: 34px; background: #FFFFFF; border: 1px solid var(--ink); }
+	.thumb .w1::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 5px; background: var(--ink-2); }
+	.thumb .w2 { position: absolute; left: 44px; top: 22px; width: 40px; height: 28px; background: var(--paper); border: 1px solid var(--ink); }
+	.thumb .w2::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 5px; background: var(--ink-2); }
+	.seg { display: flex; background: var(--paper-2); border-radius: 8px; padding: 2px; gap: 2px; margin-top: 10px; }
+	.seg span { flex: 1; height: 24px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 11.5px; border-radius: 6px; color: var(--graphite); }
+	.seg span.on { background: #FFFFFF; color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+	.small { font-size: 11.5px; color: var(--graphite); }
+
+	.center { position: absolute; left: 352px; top: 0; width: 248px; height: 520px; display: flex; flex-direction: column; align-items: center; }
+	.center .glow { width: 520px; height: 520px; left: -136px; top: -40px; }
+	.center .mark { position: relative; margin-top: 98px; width: 132px; height: 132px; filter: drop-shadow(0 18px 28px rgba(10,138,102,.28)); }
+	.center .word { position: relative; font-family: var(--f-pixel); font-size: 22px; margin-top: 14px; }
+	.center .btn.rec { position: relative; margin-top: 18px; height: 42px; padding: 0 20px; font-size: 14px; border-radius: 12px; }
+	.center .keys { position: relative; margin-top: 10px; display: flex; gap: 4px; align-items: center; }
+	.center .note { position: relative; margin-top: 12px; font-family: var(--f-mono); font-size: 10.5px; color: var(--muted); text-align: center; line-height: 1.6; }
+
+	.col-out { position: absolute; left: 660px; top: 0; width: 292px; }
+	.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+	.out { height: 84px; padding: 12px; display: flex; flex-direction: column; justify-content: space-between; }
+	.out .n { font-family: var(--f-mono); font-size: 12px; font-weight: 600; display: flex; align-items: center; gap: 7px; }
+	.out .s { font-size: 11.5px; color: var(--graphite); line-height: 1.3; }
+	.out.new { border-color: #A9EBD6; }
+	.agents { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+	.dest { margin-top: 14px; font-family: var(--f-mono); font-size: 10.5px; color: var(--graphite); line-height: 1.6; }
+
+	.shortcuts { position: absolute; left: 40px; right: 40px; bottom: 22px; height: 46px; display: flex; align-items: center; gap: 14px; padding: 0 16px; background: rgba(255,255,255,.82); border: 1px solid var(--rule); border-radius: 12px; }
+	.shortcuts .pair { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--graphite); white-space: nowrap; }
+	.shortcuts .chord { display: flex; gap: 3px; align-items: center; }
+	.shortcuts .plus { font-family: var(--f-mono); color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="win app">
+	<div class="titlebar">
+		<img class="logo" src="assets/logo.svg" alt="">
+		<span>agentrec</span><span class="sep">/</span><span style="color:#9DA2A9">control panel</span>
+		<span class="grow"></span>
+		<span style="color:var(--mint)">■</span><span style="color:#B9BDC3">transcriber ready</span><span class="sep">·</span><span style="color:#8D9299">parakeet-tdt-0.6b-v3 · cpu</span>
+		<span style="width:10px"></span>
+		<span class="ctl"><i></i><i></i><i></i></span>
+	</div>
+	<div class="cols">
+		<aside>
+			<div class="hd"><span class="label">Library</span><span class="tag">5</span></div>
+			<div class="rec-item">
+				<div class="th meet"><i style="left:4px;background:var(--spk-a)"></i><i style="left:17px;background:var(--spk-b)"></i><i style="left:30px;background:var(--mint)"></i><i style="left:4px;top:16px;width:38px;height:9px;background:#3A3E44"></i></div>
+				<div><div class="tt">Checkout sync with Priya and Sam</div><div class="mt"><span class="i i-captions"></span>meeting · 23:41</div></div>
+			</div>
+			<div class="rec-item">
+				<div class="th clouds"><div style="position:absolute;left:8px;top:6px;width:30px;height:18px;background:#fff;border:1px solid var(--ink)"></div><div style="position:absolute;left:22px;top:12px;width:12px;height:6px;border:2px solid var(--rec)"></div></div>
+				<div><div class="tt">Login button overlaps on narrow widths</div><div class="mt"><span class="i i-pen"></span>walkthrough · 1:34</div></div>
+			</div>
+			<div class="rec-item">
+				<div class="th" style="background:var(--paper)"><div style="position:absolute;left:5px;top:5px;width:34px;height:3px;background:var(--ink-3)"></div><div style="position:absolute;left:5px;top:11px;width:26px;height:3px;background:#B9B9B2"></div><div style="position:absolute;left:5px;top:17px;width:30px;height:3px;background:#B9B9B2"></div><div style="position:absolute;left:4px;top:15px;width:28px;height:7px;background:rgba(255,197,61,.55)"></div></div>
+				<div><div class="tt">Onboarding copy pass</div><div class="mt"><span class="i i-pen"></span>walkthrough · 4:12</div></div>
+			</div>
+			<div class="rec-item">
+				<div class="th meet"><i style="left:4px;background:var(--spk-b)"></i><i style="left:17px;background:var(--violet)"></i><i style="left:30px;background:var(--spk-a)"></i><i style="left:4px;top:16px;width:38px;height:9px;background:#3A3E44"></i></div>
+				<div><div class="tt">Zoom standup, 15 Dec</div><div class="mt"><span class="i i-import"></span>imported · 31:08</div></div>
+			</div>
+			<div class="rec-item">
+				<div class="th clouds" style="background-position:80% 20%"><div style="position:absolute;left:6px;top:8px;width:34px;height:14px;background:#fff;border:1px solid var(--ink)"></div><div style="position:absolute;left:9px;top:15px;width:18px;height:3px;background:var(--ink-cyan)"></div></div>
+				<div><div class="tt">Flaky upload progress bar</div><div class="mt"><span class="i i-pen"></span>walkthrough · 0:52</div></div>
+			</div>
+			<div class="foot">
+				<button class="btn ghost sm" style="justify-content:flex-start"><span class="i i-import"></span>Import video or transcript…</button>
+				<div class="path"><span class="i i-folder"></span>~/Recordings/agentrec<span class="grow" style="flex:1"></span><span class="faint" style="white-space:nowrap">38 GB free</span></div>
+			</div>
+		</aside>
+
+		<main class="dotgrid">
+			<div class="head">
+				<span class="pill"><span class="i i-check" style="color:var(--mint-ink)"></span>on-device <span class="dot"></span> nothing leaves this machine</span>
+				<h1 class="pixel">Ready to record</h1>
+				<p>Talk through the screen, draw on it, hand the bundle to your agent.</p>
+			</div>
+
+			<div class="modes">
+				<div class="mode on">
+					<div class="r"></div>
+					<div class="t"><span class="i i-pen"></span>Walkthrough</div>
+					<div class="d">Screen, your voice, drawing.</div>
+					<div class="f"><span class="tag">mic</span><span class="tag">draw</span><span class="tag">transcript after stop</span></div>
+				</div>
+				<div class="mode">
+					<div class="r"></div>
+					<div class="t"><span class="i i-captions"></span>Meeting</div>
+					<div class="d">Screen, call audio, live transcript.</div>
+					<div class="f"><span class="tag">mic + system</span><span class="tag">live overlay</span><span class="tag">speakers</span></div>
+				</div>
+			</div>
+
+			<div class="diagram">
+				<svg class="lines" width="952" height="520" fill="none" stroke="rgba(14,16,18,.26)" stroke-width="1">
+					<path d="M292 78 C 340 78, 360 166, 418 166"/>
+					<path d="M292 208 C 340 208, 360 176, 418 176"/>
+					<path d="M292 293 C 340 293, 360 186, 418 186"/>
+					<path d="M292 388 C 340 388, 360 196, 418 196"/>
+					<path d="M534 166 C 590 166, 610 62, 660 62"/>
+					<path d="M534 176 C 590 176, 610 156, 660 156"/>
+					<path d="M534 186 C 590 186, 610 250, 660 250"/>
+				</svg>
+
+				<div class="in card" style="top:0">
+					<div class="lab"><span class="label">Screen</span><span class="tag mint">1 of 2 displays</span></div>
+					<div class="row">
+						<div class="thumb clouds"><div class="w1"></div><div class="w2"></div></div>
+						<div>
+							<div style="font-weight:600">Display 1</div>
+							<div class="small mono" style="font-size:10.5px">1920×1200 · 30 fps</div>
+							<div class="small" style="margin-top:4px">Cursor shown</div>
+						</div>
+					</div>
+					<div class="seg"><span class="on"><span class="i i-display"></span>Display</span><span><span class="i i-window"></span>Window</span><span><span class="i i-region"></span>Region</span></div>
+				</div>
+
+				<div class="in card" style="top:170px">
+					<div class="lab"><span class="label">Microphone</span><div class="meter"><b class="on"></b><b class="on"></b><b class="on"></b><b class="on"></b><b class="on"></b><b class="hot"></b><b></b><b></b><b></b><b></b></div></div>
+					<div class="field"><span class="i i-mic"></span><span class="grow">USB Audio · Shure MV7</span><span class="i i-chevron faint"></span></div>
+				</div>
+
+				<div class="in card" style="top:258px">
+					<div class="row" style="justify-content:space-between">
+						<div><div class="label" style="margin-bottom:4px">System audio</div><div class="small">Off. Meeting mode turns it on.</div></div>
+						<div class="toggle"></div>
+					</div>
+				</div>
+
+				<div class="in card" style="top:336px">
+					<div class="lab"><span class="label">Transcript</span><span class="tag">English · auto</span></div>
+					<div class="row" style="justify-content:space-between">
+						<div style="display:flex;gap:8px;align-items:center"><span class="i i-transcript"></span><span style="font-weight:550">On-device, after stop</span></div>
+						<span class="small">Live <span class="toggle" style="display:inline-block;vertical-align:-5px;margin-left:4px"></span></span>
+					</div>
+					<div class="small mono" style="font-size:10.5px;margin-top:6px">parakeet-tdt-0.6b-v3 · word times</div>
+				</div>
+
+				<div class="center">
+					<div class="glow"></div>
+					<img class="mark" src="assets/logo.svg" alt="">
+					<div class="word">agentrec</div>
+					<button class="btn rec"><span class="i i-rec"></span>Start recording</button>
+					<div class="keys"><span class="kbd">Ctrl</span><span class="kbd">Alt</span><span class="kbd">Shift</span><span class="kbd">Space</span></div>
+					<div class="note">3 s countdown · Display 1 + mic<br>draw any time with <span style="color:var(--ink-3)">Ctrl Alt Shift D</span></div>
+				</div>
+
+				<div class="col-out">
+					<div class="label mint">The bundle your agent reads</div>
+					<div class="grid">
+						<div class="out card"><div class="n"><span class="i i-transcript"></span>transcript.json</div><div class="s">Words with ms times, speaker per line</div></div>
+						<div class="out card"><div class="n"><span class="i i-box"></span>annotations</div><div class="s">Ink, box, arrow, spotlight, marks</div></div>
+						<div class="out card"><div class="n"><span class="i i-display"></span>frames/</div><div class="s">Up to 20 key frames with your marks</div></div>
+						<div class="out card"><div class="n"><span class="i i-agent"></span>README.md</div><div class="s">What to open first, then a timeline</div></div>
+						<div class="out card"><div class="n"><span class="i i-play"></span>video.mp4</div><div class="s">H.264 with mic and system audio</div></div>
+						<div class="out card new"><div class="n"><span class="i i-captions"></span>captions.vtt</div><div class="s">Subtitles for any player</div></div>
+					</div>
+					<div class="label" style="margin-top:16px">Copy for</div>
+					<div class="agents"><span class="tag ink"><span class="i i-agent"></span>Claude Code</span><span class="tag ink"><span class="i i-agent"></span>Codex</span><span class="tag ink"><span class="i i-agent"></span>Cursor</span><span class="tag">any agent</span></div>
+				</div>
+			</div>
+
+			<div class="shortcuts">
+				<span class="label" style="color:var(--ink-3)">Shortcuts</span>
+				<span class="chord"><span class="kbd">Ctrl</span><span class="kbd">Alt</span><span class="kbd">Shift</span><span class="plus">+</span></span>
+				<span class="pair"><span class="kbd">Space</span>start/stop</span>
+				<span class="pair"><span class="kbd">D</span>draw</span>
+				<span class="pair"><span class="kbd">P</span>pause</span>
+				<span class="pair"><span class="kbd">M</span>mark</span>
+				<span class="pair"><span class="kbd">T</span>transcript</span>
+				<span class="pair"><span class="kbd">A</span>panel</span>
+				<span class="grow" style="flex:1"></span>
+				<span class="faint mono" style="font-size:10.5px;white-space:nowrap">Linux · ⌥⇧ on macOS</span>
+			</div>
+		</main>
+	</div>
+</div>
+</body>
+</html>
