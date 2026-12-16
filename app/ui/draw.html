@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>agentrec · freeze-and-mark</title>
+<link rel="stylesheet" href="system.css">
+<style>
+	html, body { background: #000; }
+	body { position: relative; width: 1920px; height: 1200px; cursor: crosshair; user-select: none; }
+	#shot { position: absolute; left: 0; top: 0; image-rendering: pixelated; pointer-events: none; }
+	#ink { position: absolute; left: 0; top: 0; }
+	.frame { position: absolute; inset: 0; box-shadow: inset 0 0 0 3px var(--rec); pointer-events: none; }
+
+	.notice { position: absolute; right: 24px; top: 24px; width: 420px; }
+	.notice .titlebar { gap: 8px; padding: 0 6px 0 8px; }
+	.notice .titlebar .ctl i { width: 10px; height: 10px; }
+	.notice .body { font-size: 11.5px; }
+	.notice .body .kbd { height: 17px; min-width: 24px; font-size: 10px; background: #EFEFEA; border-color: #8E8E88; vertical-align: 1px; }
+
+	.dock { position: absolute; left: 0; right: 0; bottom: 36px; display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none; }
+	.dock > * { pointer-events: auto; }
+	.toolbar { cursor: default; }
+	.toolbar .tool .i { width: 14px; height: 14px; }
+	.toolbar .tool:hover:not(.on) { background: #24272B; }
+	.toolbar .swatch { margin: 0 4px; }
+	.toolbar .tool .shape { position: absolute; left: 4px; top: 3px; width: 5px; height: 5px; border: 1px solid currentColor; opacity: .7; }
+	.toolbar .tool .shape.ellipse { border-radius: 50%; }
+	.hint { display: flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px; border-radius: 8px; background: rgba(10, 11, 13, .82); font-family: var(--f-mono); font-size: 10.5px; color: #C9CCD1; white-space: nowrap; }
+	.hint .kbd { height: 18px; min-width: 18px; font-size: 10px; }
+	.hint .gap { width: 8px; }
+
+	.size { position: absolute; display: none; font-family: var(--f-mono); font-size: 10.5px; padding: 2px 6px; color: #FFFFFF; background: var(--ink); border-radius: 3px; pointer-events: none; white-space: nowrap; }
+	.pin { position: absolute; display: flex; align-items: center; gap: 5px; height: 20px; padding: 0 6px; background: var(--ink-coral); color: #FFFFFF; font-family: var(--f-mono); font-size: 10px; border-radius: 3px; pointer-events: none; transform: translate(6px, -10px); }
+	.pin::before { content: ""; position: absolute; left: -5px; top: 6px; border: 4px solid transparent; border-right-color: var(--ink-coral); border-left: 0; }
+</style>
+</head>
+<body tabindex="-1">
+<img id="shot" alt="">
+<canvas id="ink" width="1920" height="1200"></canvas>
+<div class="frame"></div>
+<div class="size" id="size"></div>
+
+<div class="retro notice">
+	<div class="titlebar"><span class="i i-rec" style="color:var(--rec)"></span><span>agentrec · freeze-and-mark</span><span class="grow"></span><span class="ctl"><i></i></span></div>
+	<div class="body"><b>Screen frozen for drawing.</b> Recording continues.<br><span class="kbd">Esc</span> returns to the live screen.</div>
+</div>
+
+<div class="dock">
+	<div class="toolbar" id="toolbar">
+		<button class="tool" data-tool="pen" title="Pen (P)"><span class="i i-pen"></span><span class="key">P</span></button>
+		<button class="tool" data-tool="highlighter" title="Highlighter (H)"><span class="i i-highlighter"></span><span class="key">H</span></button>
+		<button class="tool" data-tool="box" title="Box (B)"><span class="i i-box"></span><span class="key">B</span></button>
+		<button class="tool" data-tool="arrow" title="Arrow (A)"><span class="i i-arrow"></span><span class="key">A</span></button>
+		<button class="tool" data-tool="spotlight" title="Spotlight (S, again for ellipse)"><span class="i i-spotlight"></span><span class="shape" id="spot-shape"></span><span class="key">S</span></button>
+		<span class="vr"></span>
+		<button class="swatch" data-color="#FF514D" style="background:var(--ink-coral)" title="Coral (1)"></button>
+		<button class="swatch" data-color="#FFC53D" style="background:var(--ink-amber)" title="Amber (2)"></button>
+		<button class="swatch" data-color="#22B8F0" style="background:var(--ink-cyan)" title="Cyan (3)"></button>
+		<span class="vr"></span>
+		<button class="tool" data-act="undo" title="Undo (Ctrl+Z)"><span class="i i-undo"></span></button>
+		<button class="tool" data-act="clear" title="Clear all (C)"><span class="i i-trash"></span><span class="key">C</span></button>
+		<span class="vr"></span>
+		<button class="tool" data-act="done" title="Done (Esc)"><span class="i i-check"></span></button>
+	</div>
+	<div class="hint"><span class="kbd dark">Esc</span>done<span class="gap"></span><span class="kbd dark">M</span>mark here<span class="gap"></span><span class="kbd dark">Ctrl</span><span class="kbd dark">Z</span>undo<span class="gap"></span><span class="kbd dark">C</span>clear</div>
+</div>
+
+<script type="module" src="draw.js"></script>
+</body>
+</html>
