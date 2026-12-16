@@ -1,0 +1,49 @@
+WEBVTT
+
+8d1f3c2a-55e1-4c1b-9e3f-0b7c00000001/1-0
+00:00:01.000 --> 00:00:06.933
+<v Priya>Thanks for joining. The checkout page is failing for some customers since the release on Monday.</v>
+
+8d1f3c2a-55e1-4c1b-9e3f-0b7c00000002/2-0
+00:00:08.000 --> 00:00:12.977
+<v Sam>I saw the alerts. Which step fails, the address form or the payment step?</v>
+
+8d1f3c2a-55e1-4c1b-9e3f-0b7c00000003/3-0
+00:00:14.000 --> 00:00:19.997
+<v Priya>The payment step. When the card form loads, the pay button stays grey and nothing happens.</v>
+
+8d1f3c2a-55e1-4c1b-9e3f-0b7c00000004/4-0
+00:00:21.000 --> 00:00:24.273
+<v Sam>Does it happen on every browser, or only on Safari?</v>
+
+8d1f3c2a-55e1-4c1b-9e3f-0b7c00000005/5-0
+00:00:25.000 --> 00:00:29.675
+<v Priya>Mostly Safari on phones. Desktop Chrome looks fine in our tests.</v>
+
+8d1f3c2a-55e1-4c1b-9e3f-0b7c00000006/6-0
+00:00:31.000 --> 00:00:35.203
+<v Sam>Then I suspect the new script that validates the postcode field.</v>
+
+8d1f3c2a-55e1-4c1b-9e3f-0b7c00000007/7-0
+00:00:36.000 --> 00:00:40.433
+<v Priya>That makes sense. The console shows an error about an undefined region.</v>
+
+8d1f3c2a-55e1-4c1b-9e3f-0b7c00000008/8-0
+00:00:41.000 --> 00:00:45.471
+<v Sam>Right, the region list loads late, so the button never becomes active.</v>
+
+8d1f3c2a-55e1-4c1b-9e3f-0b7c00000009/9-0
+00:00:46.000 --> 00:00:48.755
+<v Priya>Can we add a fallback while the list is loading?</v>
+
+8d1f3c2a-55e1-4c1b-9e3f-0b7c00000010/10-0
+00:00:50.000 --> 00:00:54.411
+<v Sam>Yes. I will ship a patch today and add a test for slow networks.</v>
+
+8d1f3c2a-55e1-4c1b-9e3f-0b7c00000011/11-0
+00:00:55.000 --> 00:00:59.709
+<v Priya>Great. Please send me the build when it is ready so I can check it on my phone.</v>
+
+8d1f3c2a-55e1-4c1b-9e3f-0b7c00000012/12-0
+00:01:01.000 --> 00:01:04.765
+<v Sam>Will do. I will post the link in the channel this afternoon.</v>

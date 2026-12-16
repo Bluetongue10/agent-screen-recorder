@@ -1,0 +1,5 @@
+Here is the login page on a narrow window.
+Look at the top right corner of the header.
+The login button slides under the search field when the window gets narrow.
+I will draw a box around it, and this arrow shows where the button should sit.
+The error banner below also overlaps the footer after a resize.

@@ -1,0 +1,6 @@
+start_ms	end_ms	speaker	text
+1000	3522	Kaito	Here is the login page on a narrow window.
+4000	6503	Kaito	Look at the top right corner of the header.
+7000	11140	Kaito	The login button slides under the search field when the window gets narrow.
+12000	16557	Kaito	I will draw a box around it, and this arrow shows where the button should sit.
+17000	20649	Kaito	The error banner below also overlaps the footer after a resize.

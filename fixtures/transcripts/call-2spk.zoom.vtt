@@ -1,0 +1,49 @@
+WEBVTT
+
+1
+00:00:01.000 --> 00:00:06.933
+Priya: Thanks for joining. The checkout page is failing for some customers since the release on Monday.
+
+2
+00:00:08.000 --> 00:00:12.977
+Sam: I saw the alerts. Which step fails, the address form or the payment step?
+
+3
+00:00:14.000 --> 00:00:19.997
+Priya: The payment step. When the card form loads, the pay button stays grey and nothing happens.
+
+4
+00:00:21.000 --> 00:00:24.273
+Sam: Does it happen on every browser, or only on Safari?
+
+5
+00:00:25.000 --> 00:00:29.675
+Priya: Mostly Safari on phones. Desktop Chrome looks fine in our tests.
+
+6
+00:00:31.000 --> 00:00:35.203
+Sam: Then I suspect the new script that validates the postcode field.
+
+7
+00:00:36.000 --> 00:00:40.433
+Priya: That makes sense. The console shows an error about an undefined region.
+
+8
+00:00:41.000 --> 00:00:45.471
+Sam: Right, the region list loads late, so the button never becomes active.
+
+9
+00:00:46.000 --> 00:00:48.755
+Priya: Can we add a fallback while the list is loading?
+
+10
+00:00:50.000 --> 00:00:54.411
+Sam: Yes. I will ship a patch today and add a test for slow networks.
+
+11
+00:00:55.000 --> 00:00:59.709
+Priya: Great. Please send me the build when it is ready so I can check it on my phone.
+
+12
+00:01:01.000 --> 00:01:04.765
+Sam: Will do. I will post the link in the channel this afternoon.

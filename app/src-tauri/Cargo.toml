@@ -1,0 +1,22 @@
+[package]
+name = "agentrec-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "agentrec-app"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+agentrec-core = { path = "../../crates/agentrec-core" }
+agentrec-media = { path = "../../crates/agentrec-media" }
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-global-shortcut = "2"
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true

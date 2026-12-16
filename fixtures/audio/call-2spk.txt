@@ -1,0 +1,12 @@
+Priya: Thanks for joining. The checkout page is failing for some customers since the release on Monday.
+Sam: I saw the alerts. Which step fails, the address form or the payment step?
+Priya: The payment step. When the card form loads, the pay button stays grey and nothing happens.
+Sam: Does it happen on every browser, or only on Safari?
+Priya: Mostly Safari on phones. Desktop Chrome looks fine in our tests.
+Sam: Then I suspect the new script that validates the postcode field.
+Priya: That makes sense. The console shows an error about an undefined region.
+Sam: Right, the region list loads late, so the button never becomes active.
+Priya: Can we add a fallback while the list is loading?
+Sam: Yes. I will ship a patch today and add a test for slow networks.
+Priya: Great. Please send me the build when it is ready so I can check it on my phone.
+Sam: Will do. I will post the link in the channel this afternoon.
