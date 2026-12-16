@@ -1,0 +1,294 @@
+import { invoke, listen, fileUrl, fmtTime, esc, meter } from "./api.js";
+import { renderReview } from "./review.js";
+
+const main = document.getElementById("main");
+const modal = document.getElementById("modal");
+let state = null;
+let setup = null;
+let library = [];
+let shown = "";
+let clock = { base: 0, at: 0, running: false };
+
+const RECORDING = new Set(["countdown", "recording", "drawing", "paused"]);
+const MODE_ICON = { meeting: "captions", walkthrough: "pen", import: "import" };
+const MODE_WORD = { meeting: "meeting", walkthrough: "walkthrough", import: "imported" };
+
+const call = (cmd, args) => invoke(cmd, args).catch((err) => { toast({ text: `${cmd} failed`, detail: String(err), bad: true }); throw err; });
+
+export function toast({ text, detail, bad }) {
+	const el = document.createElement("div");
+	el.className = "toast";
+	el.innerHTML = `<span class="ok" style="${bad ? "background:var(--rec);color:#fff" : ""}"><span class="i ${bad ? "i-close" : "i-check"}"></span></span>${esc(text)}${detail ? `<em>· ${esc(detail)}</em>` : ""}`;
+	document.getElementById("toasts").appendChild(el);
+	setTimeout(() => el.remove(), 2600);
+}
+
+export function openDialog({ title, body, actions, onAction }) {
+	modal.innerHTML = `<div class="retro"><div class="titlebar"><span>${esc(title)}</span><span class="grow"></span><span class="ctl"><i data-act="cancel"></i></span></div>
+		<div class="body">${body}</div>
+		<div class="actions">${actions.map((a) => `<button class="rbtn ${a.def ? "def" : ""}" data-act="${a.act}">${esc(a.label)}</button>`).join("")}</div></div>`;
+	modal.classList.add("open");
+	const close = () => { modal.classList.remove("open"); modal.innerHTML = ""; };
+	modal.onclick = async (e) => {
+		const act = e.target.closest("[data-act]")?.dataset.act;
+		if (!act) return;
+		if (act === "cancel") return close();
+		const values = Object.fromEntries([...modal.querySelectorAll("input[name]")].map((i) => [i.name, i.value.trim()]));
+		for (const b of modal.querySelectorAll("button")) b.disabled = true;
+		try { await onAction(act, values); close(); } catch { for (const b of modal.querySelectorAll("button")) b.disabled = false; }
+	};
+	modal.onkeydown = (e) => { if (e.key === "Escape") close(); if (e.key === "Enter") modal.querySelector(".rbtn.def")?.click(); };
+	modal.querySelector("input")?.focus();
+}
+
+function importDialog() {
+	openDialog({
+		title: "agentrec · import",
+		body: `Make a bundle from a recording you already have. Either field may be empty.
+			<label class="rlabel">Video file<input class="rfield" name="video" placeholder="/path/to/call.mp4"></label>
+			<label class="rlabel">Transcript (.vtt, .srt, .txt)<input class="rfield" name="transcript" placeholder="/path/to/call.zoom.vtt"></label>`,
+		actions: [{ act: "cancel", label: "Cancel" }, { act: "import", label: "Import", def: true }],
+		onAction: async (_, v) => {
+			const path = await call("import_media", { video: v.video || null, transcript: v.transcript || null });
+			await call("open_bundle", { path });
+			refreshLibrary();
+		},
+	});
+}
+
+async function refreshLibrary() {
+	library = await invoke("list_library").catch(() => []);
+	renderLibrary();
+}
+
+function thumbArt(item) {
+	if (item.thumb) return `<div class="th"><img src="${esc(fileUrl(item.thumb))}" alt=""></div>`;
+	if (item.mode !== "walkthrough") return `<div class="th meet"><i style="left:4px;background:var(--spk-a)"></i><i style="left:17px;background:var(--spk-b)"></i><i style="left:30px;background:var(--mint)"></i><i style="left:4px;top:16px;width:38px;height:9px;background:#3A3E44"></i></div>`;
+	return `<div class="th clouds"><div style="position:absolute;left:8px;top:6px;width:30px;height:18px;background:#fff;border:1px solid var(--ink)"></div></div>`;
+}
+
+function renderLibrary() {
+	document.getElementById("lib-count").textContent = library.length;
+	const active = state?.phase === "review" ? state.review_path : null;
+	document.getElementById("library").innerHTML = library.length ? library.map((it) => `
+		<button class="rec-item ${it.path === active ? "on" : ""}" data-path="${esc(it.path)}">
+			${thumbArt(it)}
+			<div><div class="tt">${esc(it.title)}</div><div class="mt"><span class="i i-${MODE_ICON[it.mode] || "pen"}"></span>${MODE_WORD[it.mode] || esc(it.mode)} · ${fmtTime(it.duration_ms)}</div></div>
+		</button>`).join("") : `<div class="empty">No recordings yet.<br>They land in the folder below.</div>`;
+}
+
+function renderChrome() {
+	if (!setup) return;
+	const t = setup.transcriber;
+	document.getElementById("engine").innerHTML = `<span class="${t.ready ? "ok" : "wait"}">■</span><span style="color:#B9BDC3">transcriber ${t.ready ? "ready" : "loading"}</span><span class="sep">·</span><span style="color:#8D9299">${esc(t.model)} · ${esc(t.backend)}</span>`;
+	document.getElementById("lib-dir").textContent = setup.library_dir.replace(/^\/home\/[^/]+/, "~");
+	document.getElementById("lib-dir").title = setup.library_dir;
+	document.getElementById("lib-free").textContent = `${Math.round(setup.free_gb)} GB free`;
+}
+
+const kbds = (keys) => keys.map((k) => `<span class="kbd">${esc(k)}</span>`).join("");
+const shortcut = (action) => setup?.shortcuts.find((s) => s.action === action)?.keys || [];
+
+function shortcutBar() {
+	const list = setup?.shortcuts || [];
+	const chord = list[0]?.keys.slice(0, -1) || [];
+	const shared = list.every((s) => s.keys.slice(0, -1).join("+") === chord.join("+"));
+	const pairs = list.map((s) => `<span class="pair">${kbds(shared ? s.keys.slice(-1) : s.keys)}${esc(s.label)}</span>`).join("");
+	return `<div class="shortcuts"><span class="label" style="color:var(--ink-3)">Shortcuts</span>
+		${shared && chord.length ? `<span class="chord">${kbds(chord)}<span class="plus">+</span></span>` : ""}${pairs}
+		<span class="grow" style="flex:1"></span><span class="faint mono" style="font-size:10.5px;white-space:nowrap">Linux · ⌥⇧ on macOS</span></div>`;
+}
+
+function renderIdle() {
+	const s = setup.settings;
+	const meeting = s.mode === "meeting";
+	const d = setup.display;
+	main.innerHTML = `<div class="idle">
+		<div class="head">
+			<span class="pill"><span class="i i-check" style="color:var(--mint-ink)"></span>on-device <span class="dot"></span> nothing leaves this machine</span>
+			<h1 class="pixel">Ready to record</h1>
+			<p>Talk through the screen, draw on it, hand the bundle to your agent.</p>
+		</div>
+		<div class="modes">
+			<button class="mode ${meeting ? "" : "on"}" data-mode="walkthrough"><div class="r"></div><div class="t"><span class="i i-pen"></span>Walkthrough</div><div class="d">Screen, your voice, drawing.</div><div class="f"><span class="tag">mic</span><span class="tag">draw</span><span class="tag">transcript after stop</span></div></button>
+			<button class="mode ${meeting ? "on" : ""}" data-mode="meeting"><div class="r"></div><div class="t"><span class="i i-captions"></span>Meeting</div><div class="d">Screen, call audio, live transcript.</div><div class="f"><span class="tag">mic + system</span><span class="tag">live overlay</span><span class="tag">speakers</span></div></button>
+		</div>
+		<div class="diagram">
+			<svg class="lines" width="952" height="520" fill="none" stroke="rgba(14,16,18,.26)" stroke-width="1">
+				<path d="M292 78 C 340 78, 360 166, 418 166"/><path d="M292 208 C 340 208, 360 176, 418 176"/>
+				<path d="M292 293 C 340 293, 360 186, 418 186"/><path d="M292 400 C 340 400, 360 196, 418 196"/>
+				<path d="M534 166 C 590 166, 610 62, 660 62"/><path d="M534 176 C 590 176, 610 156, 660 156"/><path d="M534 186 C 590 186, 610 250, 660 250"/>
+			</svg>
+			<div class="in card" style="top:0">
+				<div class="lab"><span class="label">Screen</span><span class="tag mint">whole display</span></div>
+				<div class="row"><div class="thumb clouds"><div class="w1"></div><div class="w2"></div></div>
+					<div><div style="font-weight:600">${esc(d.name)}</div><div class="small mono" style="font-size:10.5px">${d.width}×${d.height} · ${d.fps} fps</div><div class="small" style="margin-top:4px">Cursor shown</div></div></div>
+				<div class="seg"><span class="on"><span class="i i-display"></span>Display</span><span title="Not in this build"><span class="i i-window"></span>Window</span><span title="Not in this build"><span class="i i-region"></span>Region</span></div>
+			</div>
+			<div class="in card" style="top:170px">
+				<div class="lab"><span class="label">Microphone</span><div class="meter" id="mic-meter">${meter(state.levels?.mic || 0, 10, { peak: true })}</div></div>
+				<div class="field"><span class="i i-mic"></span><span class="grow">${esc(setup.mic.device)}</span><span class="i i-chevron faint"></span></div>
+			</div>
+			<div class="in card" style="top:258px">
+				<div class="row" style="justify-content:space-between">
+					<div style="min-width:0"><div class="label" style="margin-bottom:4px">System audio</div><div class="small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${s.system_audio ? esc(setup.system.device) : "Off. Meeting mode turns it on."}</div></div>
+					<span class="toggle ${s.system_audio ? "on" : ""}" data-setting="system_audio" role="switch"></span>
+				</div>
+			</div>
+			<div class="in card" style="top:336px">
+				<div class="lab"><span class="label">Transcript</span><span class="tag">English · auto</span></div>
+				<div class="row" style="justify-content:space-between">
+					<div style="display:flex;gap:8px;align-items:center"><span class="i i-transcript"></span><span style="font-weight:550">On-device, ${s.live ? "live" : "after stop"}</span></div>
+					<span class="small" style="display:flex;align-items:center;gap:6px">Live <span class="toggle ${s.live ? "on" : ""}" data-setting="live" role="switch"></span></span>
+				</div>
+				<div class="small mono" style="font-size:10.5px;margin-top:6px">${esc(setup.transcriber.model)} · word times</div>
+				<button class="linkbtn" data-act="import"><span class="i i-import"></span>Import video or transcript…</button>
+			</div>
+			<div class="center">
+				<div class="glow"></div>
+				<img class="mark" src="assets/logo.svg" alt="">
+				<div class="word">agentrec</div>
+				<button class="btn rec" data-act="start"><span class="i i-rec"></span>Start recording</button>
+				<div class="keys">${kbds(shortcut("toggle"))}</div>
+				<div class="note">3 s countdown · ${esc(d.name)} + mic${s.system_audio ? " + system" : ""}<br>draw any time with <span style="color:var(--ink-3)">${esc(shortcut("draw").join(" "))}</span></div>
+			</div>
+			<div class="col-out">
+				<div class="label mint">The bundle your agent reads</div>
+				<div class="grid">
+					<div class="out card"><div class="n"><span class="i i-transcript"></span>transcript.json</div><div class="s">Words with ms times, speaker per line</div></div>
+					<div class="out card"><div class="n"><span class="i i-box"></span>annotations</div><div class="s">Ink, box, arrow, spotlight, marks</div></div>
+					<div class="out card"><div class="n"><span class="i i-display"></span>frames/</div><div class="s">Up to 20 key frames with your marks</div></div>
+					<div class="out card"><div class="n"><span class="i i-agent"></span>README.md</div><div class="s">What to open first, then a timeline</div></div>
+					<div class="out card"><div class="n"><span class="i i-play"></span>video.mp4</div><div class="s">H.264 with mic and system audio</div></div>
+					<div class="out card new"><div class="n"><span class="i i-captions"></span>captions.vtt</div><div class="s">Subtitles for any player</div></div>
+				</div>
+				<div class="label" style="margin-top:16px">Copy for</div>
+				<div class="agents"><span class="tag ink"><span class="i i-agent"></span>Claude Code</span><span class="tag ink"><span class="i i-agent"></span>Codex</span><span class="tag ink"><span class="i i-agent"></span>Cursor</span><span class="tag">any agent</span></div>
+			</div>
+		</div>
+		${shortcutBar()}
+	</div>`;
+}
+
+function renderRecording() {
+	const paused = state.phase === "paused";
+	const label = { countdown: "Starting…", recording: "Recording…", drawing: "Drawing…", paused: "Paused" }[state.phase];
+	main.innerHTML = `<div class="centred">
+		<span class="pill"><span class="i i-rec" style="color:${paused ? "var(--ink-amber)" : "var(--rec)"}"></span>${state.mode === "meeting" ? "meeting" : "walkthrough"} <span class="dot"></span> the panel hides while you record</span>
+		<h1 class="pixel">${label}</h1>
+		<div class="recline"><span class="i i-rec recdot x2" style="color:var(--rec);${paused ? "visibility:hidden" : ""}"></span><span class="bigtime ${paused ? "paused" : ""}" id="bigtime">${state.phase === "countdown" ? state.countdown : fmtTime(state.elapsed_ms)}</span></div>
+		<div style="display:flex;gap:8px">
+			<button class="btn ghost" data-act="pause"><span class="i i-${paused ? "play" : "pause"}"></span>${paused ? "Resume" : "Pause"}</button>
+			<button class="btn rec" data-act="stop"><span class="i i-stop"></span>Stop and save</button>
+		</div>
+		<div class="sub">${kbds(shortcut("toggle"))} stops from anywhere</div>
+	</div>`;
+}
+
+function renderProcessing() {
+	const p = state.processing;
+	if (!p) { main.innerHTML = `<div class="centred"><h1 class="pixel">Processing…</h1></div>`; return; }
+	const pct = Math.round((p.progress || 0) * 100);
+	const segs = 24, lit = Math.round((p.progress || 0) * segs);
+	const bar = Array.from({ length: segs }, (_, i) => `<i class="${i < lit - 1 ? "on" : i === lit - 1 ? "edge" : ""}"></i>`).join("");
+	const steps = p.steps.map((s) => `
+		<div class="step ${s.status}"><span class="st">${s.status === "done" ? `<span class="i i-check"></span>` : s.status === "failed" ? `<span class="i i-close"></span>` : ""}</span>${esc(s.name)}<span class="r">${s.status === "running" ? `${pct}%` : esc(s.detail || "")}</span></div>
+		${s.status === "running" ? `<div class="bar">${bar}</div>` : ""}`).join("");
+	const eta = p.eta_s == null ? "estimating…" : p.eta_s < 60 ? `about ${Math.max(1, Math.round(p.eta_s))} s left` : `about ${Math.round(p.eta_s / 60)} min left`;
+	main.innerHTML = `<div class="centred">
+		<h1 class="pixel">Making the bundle</h1>
+		<div class="card proc">
+			<div class="hd"><span class="tt">${esc(p.title)}</span><span class="tag">${fmtTime(p.duration_ms)}</span></div>
+			${steps}
+			<div class="ft"><span>${eta}</span><span class="faint">${esc(setup.transcriber.model)} · ${esc(setup.transcriber.backend)}</span></div>
+		</div>
+		<div class="sub">You can start another recording. It waits in the queue.</div>
+	</div>`;
+}
+
+const WARN = `<svg width="24" height="24" viewBox="0 0 12 12" shape-rendering="crispEdges" style="flex:none;margin-top:1px"><rect x="5" y="0" width="2" height="1" fill="#0E1012"/><rect x="4" y="1" width="4" height="2" fill="#0E1012"/><rect x="3" y="3" width="6" height="2" fill="#0E1012"/><rect x="2" y="5" width="8" height="2" fill="#0E1012"/><rect x="1" y="7" width="10" height="2" fill="#0E1012"/><rect x="0" y="9" width="12" height="2" fill="#0E1012"/><rect x="5" y="2" width="2" height="1" fill="#FF514D"/><rect x="4" y="3" width="4" height="2" fill="#FF514D"/><rect x="3" y="5" width="6" height="2" fill="#FF514D"/><rect x="2" y="7" width="8" height="2" fill="#FF514D"/><rect x="1" y="9" width="10" height="1" fill="#FF514D"/><rect x="5" y="4" width="2" height="3" fill="#FFFFFF"/><rect x="5" y="8" width="2" height="1" fill="#FFFFFF"/></svg>`;
+
+function renderError() {
+	const e = state.error || { step: "unknown step", message: "Something went wrong." };
+	main.innerHTML = `<div class="centred">
+		<div class="retro err">
+			<div class="titlebar"><span>agentrec · ${esc(e.step)}</span><span class="grow"></span><span class="ctl"><i></i></span></div>
+			<div class="body">${WARN}<div><div class="bt">${esc(e.step[0].toUpperCase() + e.step.slice(1))} failed</div><div>${esc(e.message)}</div><div class="rnote">The raw capture is kept. Retry resumes from this step.</div></div></div>
+			<div class="actions"><button class="rbtn" data-act="idle">Back</button><button class="rbtn def" data-act="retry">Retry</button></div>
+		</div>
+	</div>`;
+}
+
+function render() {
+	const key = state.phase === "review" ? `review:${state.review_path}` : RECORDING.has(state.phase) ? `rec:${state.phase}` : state.phase;
+	document.getElementById("caption").textContent = { review: "review", processing: "processing", error: "error" }[state.phase] || (RECORDING.has(state.phase) ? "recording" : "control panel");
+	if (state.phase === "processing") renderProcessing();
+	else if (key !== shown) {
+		shown = key;
+		if (state.phase === "idle") renderIdle();
+		else if (RECORDING.has(state.phase)) renderRecording();
+		else if (state.phase === "review") renderReview(main, state.review_path, { call, toast, openDialog, refreshLibrary });
+		else if (state.phase === "error") renderError();
+	}
+	const mm = document.getElementById("mic-meter");
+	if (mm) mm.innerHTML = meter(state.levels?.mic || 0, 10, { peak: true });
+	if (state.phase === "countdown") document.getElementById("bigtime").textContent = state.countdown;
+	renderLibrary();
+}
+
+function apply(next) {
+	state = next;
+	clock = { base: state.elapsed_ms || 0, at: performance.now(), running: state.phase === "recording" || state.phase === "drawing" };
+	render();
+}
+
+setInterval(() => {
+	const el = document.getElementById("bigtime");
+	if (el && clock.running) el.textContent = fmtTime(clock.base + performance.now() - clock.at);
+}, 250);
+
+document.addEventListener("click", async (e) => {
+	const t = e.target;
+	const lib = t.closest(".rec-item");
+	if (lib) return call("open_bundle", { path: lib.dataset.path });
+	const mode = t.closest("[data-mode]");
+	if (mode && setup) {
+		const m = mode.dataset.mode;
+		if (m === setup.settings.mode) return;
+		setup.settings = { ...setup.settings, mode: m, system_audio: m === "meeting", live: m === "meeting" };
+		renderIdle();
+		return call("set_settings", { settings: setup.settings });
+	}
+	const tog = t.closest("[data-setting]");
+	if (tog && setup) {
+		const k = tog.dataset.setting;
+		setup.settings = { ...setup.settings, [k]: !setup.settings[k] };
+		renderIdle();
+		return call("set_settings", { settings: setup.settings });
+	}
+	const win = t.closest("[data-win]");
+	if (win) {
+		const w = window.__TAURI__?.window?.getCurrentWindow?.();
+		if (!w) return;
+		if (win.dataset.win === "minimize") w.minimize();
+		else if (win.dataset.win === "maximize") w.toggleMaximize();
+		else w.close();
+		return;
+	}
+	const act = t.closest("[data-act]")?.dataset.act;
+	if (!act || t.closest("#modal")) return;
+	if (act === "import") importDialog();
+	else if (act === "start") call("start_recording");
+	else if (act === "stop") call("stop_recording");
+	else if (act === "pause") call("toggle_pause");
+	else if (act === "retry") call("retry");
+	else if (act === "idle") call("go_idle");
+});
+
+listen("state", apply);
+listen("toast", toast);
+listen("library", refreshLibrary);
+setup = await invoke("get_setup");
+renderChrome();
+await refreshLibrary();
+apply(await invoke("get_state"));

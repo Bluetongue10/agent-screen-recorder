@@ -1,0 +1,282 @@
+import { invoke, fileUrl, joinPath, fmtTime, esc } from "./api.js";
+
+const TARGETS = { claude: "Claude Code", codex: "Codex", cursor: "Cursor" };
+const DEFAULT_TASK = "Fix the issues marked in the recording.";
+const NAMED_COLORS = ["var(--spk-a)", "var(--spk-b)", "var(--violet)", "var(--sky)", "var(--pink)"];
+const KIND_ICON = { ink: "pen", box: "box", arrow: "arrow", spotlight: "spotlight", mark: "flag" };
+
+export function agentPrompt(path, task) {
+	return `Read ${path}/README.md first. It turns a screen recording into text and images:\nwhat was said and by whom, what was drawn and marked, and key frames.\nTimes are ms into video.mp4. Coordinates are pixels in the frame images.\n\n${task}`;
+}
+
+export function clipboardText(path, target, task) {
+	const p = agentPrompt(path, task);
+	return target === "cursor" ? p : `${target} "${p}"`;
+}
+
+function speakerStyles(speakers) {
+	const out = {};
+	let n = 0;
+	for (const s of speakers) {
+		if (s.id === "you" || s.source === "mic") out[s.id] = { cls: "you", color: "var(--spk-you)", label: s.label };
+		else if (s.id === "call" || s.source === "system") out[s.id] = { cls: "call", color: "var(--spk-call)", label: s.label };
+		else out[s.id] = { cls: "", color: NAMED_COLORS[n++ % NAMED_COLORS.length], label: s.label };
+	}
+	return out;
+}
+
+const annStart = (a) => a.kind === "mark" ? a.t : a.t_start;
+const annEnd = (a) => a.kind === "mark" ? a.t : a.t_end;
+
+function annSummary(a) {
+	if (a.kind === "mark") return a.at ? `at ${a.at[0]}, ${a.at[1]}` : "no position";
+	const [x, y, w, h] = a.bbox;
+	const geo = `${w} × ${h} at ${x}, ${y}`;
+	if (a.kind === "ink") return `${a.style} · ${geo}`;
+	if (a.kind === "spotlight") return `${a.shape} · ${geo}`;
+	return geo;
+}
+
+function inlineTag(a) {
+	if (a.kind === "mark") return `<span class="tag rec"><span class="i i-flag"></span>${esc(a.label || "mark")}</span>`;
+	return `<span class="tag"><span class="swatch-sq" style="background:${esc(a.color || "#FF514D")}"></span>${a.kind}</span>`;
+}
+
+function highlight(text, q) {
+	const safe = esc(text);
+	if (!q) return safe;
+	const i = text.toLowerCase().indexOf(q);
+	if (i < 0) return safe;
+	return `${esc(text.slice(0, i))}<mark>${esc(text.slice(i, i + q.length))}</mark>${esc(text.slice(i + q.length))}`;
+}
+
+function fmtDate(iso) {
+	const d = new Date(iso);
+	if (isNaN(d)) return iso;
+	return d.toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
+export async function renderReview(main, path, ctx) {
+	main.innerHTML = `<div class="centred"><div class="sub">Opening ${esc(path)}…</div></div>`;
+	let bundle;
+	try {
+		bundle = await invoke("load_bundle", { path });
+	} catch (err) {
+		main.innerHTML = `<div class="centred"><div class="retro err"><div class="titlebar"><span>agentrec · open bundle</span></div><div class="body"><div><div class="bt">Could not open this bundle</div><div>${esc(String(err))}</div></div></div><div class="actions"><button class="rbtn def" data-act="idle">Back</button></div></div></div>`;
+		return;
+	}
+	const { manifest: m, transcript: tr } = bundle;
+	const dur = Math.max(1, m.duration_ms);
+	const speakers = tr?.speakers || [];
+	const spk = speakerStyles(speakers);
+	const segments = tr?.segments || [];
+	const anns = (m.annotations || []).slice().sort((a, b) => annStart(a) - annStart(b));
+	const frames = (m.frames || []).slice().sort((a, b) => a.t - b.t);
+	const marks = anns.filter((a) => a.kind === "mark");
+	const imp = (m.imports || [])[0];
+	const view = { tab: "transcript", q: "", target: "claude", task: DEFAULT_TASK, videoOk: true, now: 0 };
+
+	const speakerTag = (id) => {
+		const s = spk[id] || { cls: "", color: "var(--graphite)", label: id };
+		return `<span class="spk ${s.cls}" style="color:${s.color}">${esc(s.label)}</span>`;
+	};
+
+	const metaTags = [
+		`<span class="tag ink"><span class="i i-${m.mode === "meeting" ? "captions" : m.mode === "import" ? "import" : "pen"}"></span>${esc(m.mode)}</span>`,
+		`<span class="tag">${esc(fmtDate(m.created_at))}</span>`,
+		`<span class="tag">${fmtTime(m.duration_ms)}</span>`,
+		`<span class="tag">${m.video.width}×${m.video.height} · ${m.video.fps} fps</span>`,
+		`<span class="tag">${speakers.length} speaker${speakers.length === 1 ? "" : "s"}</span>`,
+		`<span class="tag ${marks.length ? "rec" : ""}">${marks.length} mark${marks.length === 1 ? "" : "s"}</span>`,
+		`<span class="tag">${anns.length - marks.length} drawing${anns.length - marks.length === 1 ? "" : "s"}</span>`,
+		`<span class="tag">${frames.length} frame${frames.length === 1 ? "" : "s"}</span>`,
+		imp ? `<span class="tag mint"><span class="i i-import"></span>${esc(imp.file.split("/").pop())} · ${imp.offset_ms >= 0 ? "+" : ""}${(imp.offset_ms / 1000).toFixed(1)} s · ${esc(imp.confidence)}</span>` : "",
+	].join("");
+
+	const lanes = speakers.filter((s) => segments.some((g) => g.speaker === s.id)).map((s) => `
+		<div class="lane"><span class="ln" style="color:${spk[s.id].color}">${esc(s.label)}</span><div class="tr">${segments.filter((g) => g.speaker === s.id).map((g) =>
+			`<i style="left:${(g.start_ms / dur) * 100}%;width:${((g.end_ms - g.start_ms) / dur) * 100}%;background:${spk[s.id].color}" title="${esc(g.text)}"></i>`).join("")}</div></div>`).join("");
+	const annLane = `<div class="lane"><span class="ln">Drawn</span><div class="tr">${anns.map((a) => a.kind === "mark"
+		? `<i class="mk" style="left:${(a.t / dur) * 100}%" title="mark ${esc(a.label || "")}"></i>`
+		: `<i class="ann" style="left:${(a.t_start / dur) * 100}%;width:${((a.t_end - a.t_start) / dur) * 100}%;background:${esc(a.color || "#FF514D")}" title="${a.kind}"></i>`).join("")}</div></div>`;
+	const frameLane = `<div class="lane"><span class="ln">Frames</span><div class="tr">${frames.map((f) => `<i class="fr" style="left:${(f.t / dur) * 100}%" title="${esc(f.id)} · ${esc(f.reason)}"></i>`).join("")}</div></div>`;
+	const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => `<span>${fmtTime(f * dur)}</span>`).join("");
+
+	const captions = m.captions ? fileUrl(joinPath(path, m.captions)) : "";
+	main.innerHTML = `<div class="review">
+		<div class="rv-head">
+			<div class="tl">
+				<span class="label mint">Review · ready for your agent</span>
+				<input class="rv-title" id="rv-title" value="${esc(m.title)}" spellcheck="false" title="Click to rename">
+				<div class="meta">${metaTags}</div>
+			</div>
+			<button class="btn primary" data-act="idle"><span class="i i-rec" style="color:var(--rec)"></span>New recording</button>
+		</div>
+		<div class="rv-left">
+			<div class="player" id="player">
+				<video id="video" controls preload="metadata" src="${esc(fileUrl(joinPath(path, m.video.file)))}">${captions ? `<track kind="captions" label="Transcript" srclang="${esc(tr?.language || "en")}" src="${esc(captions)}" default>` : ""}</video>
+			</div>
+			<div class="card timeline">
+				<div class="tracks" id="tracks">${lanes}${annLane}${frameLane}<div class="playhead" id="playhead" style="left:74px"></div></div>
+				<div class="axis"><span></span><div class="ticks">${ticks}</div></div>
+			</div>
+			<div class="actions-row">
+				<button class="btn ghost sm" data-rv="copy-path"><span class="i i-copy"></span>Copy path</button>
+				<button class="btn ghost sm" data-rv="reveal"><span class="i i-folder"></span>Reveal in folder</button>
+				<button class="btn ghost sm" data-rv="export"><span class="i i-captions"></span>Export captions .vtt</button>
+				<button class="btn ghost sm" data-rv="attach"><span class="i i-import"></span>Attach transcript…</button>
+			</div>
+		</div>
+		<div class="rv-right">
+			<div class="card tabs">
+				<div class="bar-top">
+					<button class="tab" data-tab="transcript">Transcript<span class="n">${segments.length}</span></button>
+					<button class="tab" data-tab="annotations">Annotations<span class="n">${anns.length}</span></button>
+					<button class="tab" data-tab="frames">Frames<span class="n">${frames.length}</span></button>
+					<label class="field search"><span class="i i-eye faint"></span><input id="rv-search" placeholder="Search" spellcheck="false"></label>
+				</div>
+				<div class="list" id="rv-list"></div>
+			</div>
+			<div class="terminal agent">
+				<div class="head"><span class="i i-agent" style="color:var(--mint)"></span>Give this to your agent<span class="grow"></span><span class="label" style="color:#7E848C">paths only</span></div>
+				<div class="targets">${Object.entries(TARGETS).map(([k, v]) => `<button class="target" data-target="${k}"><span class="i i-agent"></span>${v}</button>`).join("")}</div>
+				<div class="task"><span class="k">task ›</span><input id="rv-task" value="${esc(DEFAULT_TASK)}" spellcheck="false"></div>
+				<div class="inner"><pre id="rv-preview"></pre></div>
+				<div class="foot"><span id="rv-foot"></span><button class="btn white sm" id="rv-copy"><span class="i i-copy"></span>Copy for agent</button></div>
+			</div>
+		</div>
+	</div>`;
+
+	const $ = (id) => main.querySelector(`#${id}`);
+	const video = $("video");
+	const player = $("player");
+	const playhead = $("playhead");
+	const list = $("rv-list");
+
+	function nearestFrame(ms) {
+		return frames.reduce((best, f) => (!best || Math.abs(f.t - ms) < Math.abs(best.t - ms) ? f : best), null);
+	}
+
+	function showFallback() {
+		view.videoOk = false;
+		const f = nearestFrame(view.now);
+		player.innerHTML = f
+			? `<img id="still" src="${esc(fileUrl(joinPath(path, f.file)))}" alt=""><span class="tag fallback">key frame ${esc(f.id)} · ${fmtTime(f.t)} · video unavailable</span>`
+			: `<span class="tag fallback">video unavailable, no key frames</span>`;
+	}
+
+	function setNow(ms) {
+		view.now = Math.max(0, Math.min(dur, ms));
+		const tracks = $("tracks");
+		const w = tracks.clientWidth - 74;
+		playhead.style.left = `${74 + (view.now / dur) * w}px`;
+		for (const row of list.querySelectorAll(".row-t")) row.classList.toggle("now", view.now >= +row.dataset.s && view.now < +row.dataset.e);
+	}
+
+	function seek(ms) {
+		setNow(ms);
+		if (view.videoOk) { video.currentTime = ms / 1000; }
+		else showFallback();
+	}
+
+	video.addEventListener("error", showFallback);
+	video.querySelector("source")?.addEventListener("error", showFallback);
+	video.addEventListener("timeupdate", () => setNow(video.currentTime * 1000));
+	video.addEventListener("loadedmetadata", () => { if (video.textTracks[0]) video.textTracks[0].mode = "showing"; });
+
+	$("tracks").addEventListener("click", (e) => {
+		const r = $("tracks").getBoundingClientRect();
+		const x = e.clientX - r.left - 74;
+		if (x >= 0) seek((x / (r.width - 74)) * dur);
+	});
+
+	function renderList() {
+		for (const b of main.querySelectorAll("[data-tab]")) b.classList.toggle("on", b.dataset.tab === view.tab);
+		const q = view.q.toLowerCase();
+		let html = "";
+		if (view.tab === "transcript") {
+			html = segments.filter((g) => !q || g.text.toLowerCase().includes(q) || (spk[g.speaker]?.label || "").toLowerCase().includes(q)).map((g) => {
+				const tags = anns.filter((a) => annStart(a) >= g.start_ms && annStart(a) < g.end_ms).map(inlineTag).join("");
+				return `<div class="row-t" data-seek="${g.start_ms}" data-s="${g.start_ms}" data-e="${g.end_ms}"><span class="tm">${fmtTime(g.start_ms)}</span><div><div class="who">${speakerTag(g.speaker)}${tags}</div><div class="tx">${highlight(g.text, q)}</div></div></div>`;
+			}).join("") || `<div class="none">${segments.length ? "No lines match." : "No transcript in this bundle. Attach one below the player."}</div>`;
+		} else if (view.tab === "annotations") {
+			html = anns.filter((a) => !q || `${a.kind} ${a.label || ""} ${a.id}`.toLowerCase().includes(q)).map((a) => `
+				<div class="ann-row" data-seek="${annStart(a)}"><span class="tm">${fmtTime(annStart(a))}</span>
+					<span class="i i-${KIND_ICON[a.kind]}" style="color:${a.kind === "mark" ? "var(--rec)" : esc(a.color || "var(--ink)")}"></span>
+					${a.kind === "mark"
+						? `<input data-label="${esc(a.id)}" value="${esc(a.label || "")}" placeholder="Label this mark" spellcheck="false">`
+						: `<span><b style="font-weight:600">${a.kind}</b> <span class="geo">${esc(annSummary(a))}</span></span>`}
+					<span class="geo">${esc(a.id)}${a.kind !== "mark" && a.t_cleared != null ? ` · cleared ${fmtTime(a.t_cleared)}` : ""}</span></div>`).join("") || `<div class="none">Nothing drawn or marked.</div>`;
+		} else {
+			const fs = frames.filter((f) => !q || `${f.id} ${f.reason}`.toLowerCase().includes(q));
+			html = fs.length ? `<div class="frames-grid">${fs.map((f) => `<button class="frame-card" data-seek="${f.t}"><img src="${esc(fileUrl(joinPath(path, f.file)))}" alt="" loading="lazy"><div class="fm"><span>${esc(f.id)} · ${fmtTime(f.t)}</span><span>${esc(f.reason.replace("_", " "))}</span></div></button>`).join("")}</div>` : `<div class="none">No key frames.</div>`;
+		}
+		list.innerHTML = html;
+		setNow(view.now);
+	}
+
+	function renderAgent() {
+		for (const b of main.querySelectorAll("[data-target]")) b.classList.toggle("on", b.dataset.target === view.target);
+		$("rv-preview").textContent = clipboardText(path, view.target, view.task);
+		$("rv-foot").textContent = view.target === "cursor" ? "paste into Cursor chat" : `paste into a terminal in your repo`;
+	}
+
+	list.addEventListener("click", (e) => {
+		if (e.target.closest("input")) return;
+		const row = e.target.closest("[data-seek]");
+		if (row) seek(+row.dataset.seek);
+	});
+	list.addEventListener("change", (e) => {
+		const id = e.target.dataset.label;
+		if (!id) return;
+		const a = anns.find((x) => x.id === id);
+		a.label = e.target.value.trim();
+		ctx.call("set_mark_label", { path, id, label: a.label }).then(() => ctx.toast({ text: "Mark labelled", detail: a.label }));
+	});
+	$("rv-search").addEventListener("input", (e) => { view.q = e.target.value.trim(); renderList(); });
+	main.querySelector(".bar-top").addEventListener("click", (e) => {
+		const t = e.target.closest("[data-tab]");
+		if (t) { view.tab = t.dataset.tab; renderList(); }
+	});
+
+	const title = $("rv-title");
+	title.addEventListener("keydown", (e) => { if (e.key === "Enter") title.blur(); if (e.key === "Escape") { title.value = m.title; title.blur(); } });
+	title.addEventListener("change", async () => {
+		const next = title.value.trim();
+		if (!next || next === m.title) { title.value = m.title; return; }
+		await ctx.call("set_title", { path, title: next });
+		m.title = next;
+		ctx.refreshLibrary();
+	});
+
+	main.querySelector(".targets").addEventListener("click", (e) => {
+		const t = e.target.closest("[data-target]");
+		if (t) { view.target = t.dataset.target; renderAgent(); }
+	});
+	$("rv-task").addEventListener("input", (e) => { view.task = e.target.value.trim() || DEFAULT_TASK; renderAgent(); });
+	$("rv-copy").addEventListener("click", async () => {
+		await ctx.call("copy_for_agent", { path, target: view.target, task: view.task });
+		ctx.toast({ text: `Copied for ${TARGETS[view.target]}`, detail: "README path and prompt" });
+	});
+
+	main.querySelector(".actions-row").addEventListener("click", async (e) => {
+		const act = e.target.closest("[data-rv]")?.dataset.rv;
+		if (act === "copy-path") { await ctx.call("copy_text", { text: path }); ctx.toast({ text: "Copied path", detail: path.split("/").pop() }); }
+		else if (act === "reveal") ctx.call("reveal", { path });
+		else if (act === "export") { const out = await ctx.call("export_captions", { path }); ctx.toast({ text: "Exported captions", detail: out }); }
+		else if (act === "attach") ctx.openDialog({
+			title: "agentrec · attach transcript",
+			body: `Attach a meeting transcript (Zoom or Teams .vtt, .srt, .txt). agentrec aligns it to the on-device words and takes speaker names from it.
+				<label class="rlabel">Transcript file<input class="rfield" name="file" value="fixtures/transcripts/call-2spk.zoom.vtt" spellcheck="false"></label>`,
+			actions: [{ act: "cancel", label: "Cancel" }, { act: "attach", label: "Attach", def: true }],
+			onAction: async (_, v) => {
+				const r = await ctx.call("attach_transcript", { path, file: v.file });
+				ctx.toast({ text: "Transcript attached", detail: `${r.offset_ms >= 0 ? "+" : ""}${(r.offset_ms / 1000).toFixed(1)} s · ${r.matched_words} words · ${r.confidence}` });
+				renderReview(main, path, ctx);
+			},
+		});
+	});
+
+	renderList();
+	renderAgent();
+}

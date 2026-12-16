@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>agentrec</title>
+<link rel="stylesheet" href="system.css">
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<div class="win app">
+	<div class="titlebar" data-tauri-drag-region>
+		<img class="logo" src="assets/logo.svg" alt="" data-tauri-drag-region>
+		<span data-tauri-drag-region>agentrec</span><span class="sep" data-tauri-drag-region>/</span><span id="caption" style="color:#9DA2A9" data-tauri-drag-region>control panel</span>
+		<span class="grow" data-tauri-drag-region></span>
+		<span id="engine" class="engine" data-tauri-drag-region></span>
+		<span style="width:10px" data-tauri-drag-region></span>
+		<span class="ctl winctl"><button data-win="minimize" title="Minimize"><i></i></button><button data-win="maximize" title="Maximize"><i></i></button><button data-win="close" title="Close"><i></i></button></span>
+	</div>
+	<div class="cols">
+		<aside>
+			<div class="hd"><span class="label">Library</span><span class="tag" id="lib-count">0</span></div>
+			<div class="lib" id="library"></div>
+			<div class="foot">
+				<button class="btn ghost sm" data-act="import" style="justify-content:flex-start"><span class="i i-import"></span>Import video or transcript…</button>
+				<div class="path"><span class="i i-folder"></span><span class="grow" id="lib-dir"></span><span class="faint" id="lib-free" style="white-space:nowrap"></span></div>
+			</div>
+		</aside>
+		<main class="dotgrid" id="main"></main>
+	</div>
+</div>
+<div id="modal"></div>
+<div id="toasts"></div>
+<script type="module" src="panel.js"></script>
+</body>
+</html>
