@@ -68,7 +68,8 @@ function strokeBox(ann) {
 	ctx.strokeStyle = ann.color;
 	ctx.lineWidth = 4;
 	ctx.beginPath();
-	ctx.roundRect(x, y, w, h, 3);
+	if (ctx.roundRect) ctx.roundRect(x, y, w, h, 3);
+	else ctx.rect(x, y, w, h);
 	ctx.stroke();
 	ctx.restore();
 }
