@@ -34,6 +34,8 @@ enum Command {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// Run processing again on a kept capture (`~/Recordings/agentrec/.work/<id>`).
+    Process { work_dir: PathBuf },
     /// Start or stop recording in the running app (same as Ctrl+Alt+Shift+Space).
     Toggle,
     /// Toggle draw mode in the running app.
@@ -61,6 +63,7 @@ fn main() -> ExitCode {
         Command::Schema { kind } => cmd_schema(kind),
         Command::Attach { bundle, file } => cmd_attach(&bundle, &file),
         Command::Import { video, transcript, title, out } => cmd_import(&video, &transcript, title.as_deref(), out.as_deref()),
+        Command::Process { work_dir } => cmd_process(&work_dir),
         Command::Toggle => cmd_control("toggle"),
         Command::Draw => cmd_control("draw"),
         Command::Pause => cmd_control("pause"),
@@ -139,6 +142,27 @@ fn cmd_import(video: &Path, transcript: &Path, title: Option<&str>, out: Option<
     let dir = agentrec_media::importer::import_media(video, transcript, &out, title)?;
     println!("{}", dir.display());
     cmd_validate(&dir)
+}
+
+fn cmd_process(work_dir: &Path) -> anyhow::Result<ExitCode> {
+    use agentrec_media::{pipeline, session::RecordingSession, transcribe::Engine};
+    let session = RecordingSession::load(work_dir)?;
+    let dir = pipeline::library_dir().join(bundle::bundle_dir_name(&session.local_stamp, &session.title));
+    let mut last = String::new();
+    let result = pipeline::process(&Engine::load, &session, &dir, |p| {
+        let running = p.steps.iter().find(|s| s.status == pipeline::StepStatus::Running).map(|s| s.name.clone()).unwrap_or_default();
+        if running != last {
+            eprintln!("{:>3.0}%  {running}", p.progress * 100.0);
+            last = running;
+        }
+    });
+    match result {
+        Ok(dir) => {
+            println!("{}", dir.display());
+            cmd_validate(&dir)
+        }
+        Err(f) => Err(f.error.context(format!("step failed: {}", f.step))),
+    }
 }
 
 fn control_socket() -> PathBuf {

@@ -1,0 +1,14 @@
+# agentrec end-to-end check, mode=walkthrough, Thu Dec 17 08:49:17 AEDT 2026
+AGENTREC_FAKE_MIC=fixtures/audio/narration.wav (played in real time into the agentrec_fakemic sink; its monitor is the mic)
+start: xdotool key ctrl+alt+shift+space
+draw: xdotool key ctrl+alt+shift+d
+box: drag (400,300) -> (612,348), expect bbox [400,300,212,48]
+arrow: (900,700) -> (1100,500), expect from [900,700] to [1100,500]
+pointer mark: M in draw mode at (1300,420), expect at [1300,420]
+mark: xdotool key ctrl+alt+shift+m
+pause chord held for 3.15 s
+stop: xdotool key ctrl+alt+shift+space at 08:49:43
+bundle ready at 09:11:21: 
+error: a value is required for '<BUNDLE>' but none was supplied
+
+For more information, try '--help'.

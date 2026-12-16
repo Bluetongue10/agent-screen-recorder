@@ -276,7 +276,7 @@ fn start_segment(rec: &mut Recording) -> Result<()> {
     let idx = rec.session.segments.len() + 1;
     let files = SegmentFiles::in_dir(&rec.session.work_dir, idx, rec.session.cfg.system.is_some());
     let spawn = wall_us();
-    rec.capture.start_segment(&files, rec.done_ms)?;
+    rec.capture.start_segment(&files)?;
     {
         let mut src = rec.live_src.lock().unwrap();
         src.mic = Some(files.live_mic.clone());

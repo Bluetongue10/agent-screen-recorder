@@ -99,16 +99,19 @@ fn finalise_video(s: &RecordingSession, tl: &Timeline, out: &Path) -> Result<()>
         );
         concat_in += &format!("[v{i}]");
         for a in 0..n_audio {
-            let a0 = ffmpeg::stream_span(&seg.files.video, &format!("a:{a}"))?.map(|x| (x.0 * 1e6) as i64).unwrap_or(v0 as i64);
-            let lead = a0 - v0 as i64;
-            let shift = if lead >= 0 {
-                format!("adelay={}:all=1", lead / 1000)
-            } else {
-                format!("atrim=start={:.3},asetpts=PTS-STARTPTS", (-lead) as f64 / 1e6)
-            };
-            graph += &format!(
-                "[{i}:a:{a}]aresample=48000:async=1000,asetpts=PTS-STARTPTS,{shift},apad,atrim=end={d:.3},asetpts=PTS-STARTPTS[a{i}_{a}];"
-            );
+            let norm = format!("aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=mono,apad,atrim=end={d:.3},asetpts=PTS-STARTPTS[a{i}_{a}];");
+            match ffmpeg::stream_span(&seg.files.video, &format!("a:{a}"))? {
+                None => graph += &format!("anullsrc=r=48000:cl=mono,{norm}"),
+                Some((a0, _)) => {
+                    let lead = (a0 * 1e6) as i64 - v0 as i64;
+                    let shift = if lead >= 0 {
+                        format!("adelay={}:all=1", lead / 1000)
+                    } else {
+                        format!("atrim=start={:.3},asetpts=PTS-STARTPTS", (-lead) as f64 / 1e6)
+                    };
+                    graph += &format!("[{i}:a:{a}]aresample=48000:async=1000,asetpts=PTS-STARTPTS,{shift},{norm}");
+                }
+            }
             concat_in += &format!("[a{i}_{a}]");
         }
     }
