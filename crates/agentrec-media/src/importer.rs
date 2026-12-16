@@ -1,0 +1,71 @@
+use crate::ffmpeg;
+use crate::pipeline::{os_name, render_and_write};
+use agentrec_core::*;
+use anyhow::{Context, Result};
+use std::path::{Path, PathBuf};
+
+pub fn now_stamps() -> (String, String) {
+    let date = |fmt: &str, utc: bool| {
+        let mut c = std::process::Command::new("date");
+        if utc {
+            c.arg("-u");
+        }
+        c.arg(fmt).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
+    };
+    (date("+%Y-%m-%dT%H:%M:%SZ", true), date("+%Y-%m-%d_%H%M", false))
+}
+
+pub fn new_id() -> String {
+    format!("{:016X}", crate::capture::wall_us())
+}
+
+/// Any video plus a transcript file becomes a new `import` bundle.
+pub fn import_media(video: &Path, transcript_file: &Path, out_dir: &Path, title: Option<&str>) -> Result<PathBuf> {
+    let probe = ffmpeg::probe(video)?;
+    let bytes = std::fs::read(transcript_file).with_context(|| format!("read {}", transcript_file.display()))?;
+    let fname = transcript_file.file_name().context("transcript path has no file name")?.to_string_lossy().into_owned();
+    let imported = import::parse_transcript(&bytes, &fname)?;
+
+    let (created_at, stamp) = now_stamps();
+    let title = title
+        .map(str::to_string)
+        .unwrap_or_else(|| video.file_stem().map(|s| s.to_string_lossy().replace(['-', '_'], " ")).unwrap_or_else(|| "Imported video".into()));
+    let dir = out_dir.join(bundle::bundle_dir_name(&stamp, &title));
+    std::fs::create_dir_all(dir.join("imports"))?;
+    let import_rel = format!("imports/{fname}");
+    std::fs::copy(transcript_file, dir.join(&import_rel))?;
+
+    let mut t = Transcript::empty("en");
+    let al = align::Alignment { offset_ms: 0, matched_words: 0, total_words: 0, confidence: Confidence::Low };
+    attach::apply_import(&mut t, &imported, &al, &import_rel);
+
+    let video_in = dir.join("source.mp4");
+    ffmpeg::run(&[
+        "-i", &video.to_string_lossy(), "-map", "0:v:0", "-map", "0:a?", "-c:v", "libx264", "-preset", "veryfast",
+        "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", &video_in.to_string_lossy(),
+    ])?;
+    let mut m = Manifest {
+        schema: BUNDLE_SCHEMA.into(),
+        id: crate::importer::new_id(),
+        title,
+        created_at,
+        duration_ms: probe.duration_ms,
+        mode: Mode::Import,
+        recorder: Recorder { version: env!("CARGO_PKG_VERSION").into(), os: os_name(), capture: "import".into(), extra: Default::default() },
+        video: Video { file: "video.mp4".into(), width: probe.width, height: probe.height, fps: probe.fps, overlay: Overlay::Excluded, subtitles: None, extra: Default::default() },
+        source: Some(Source { kind: SourceKind::File, name: video.file_name().unwrap_or_default().to_string_lossy().into_owned(), width_px: probe.width, height_px: probe.height }),
+        audio: Audio::default(),
+        transcript: TranscriptRef { file: "transcript.json".into(), language: "en".into(), granularity: t.granularity },
+        captions: None,
+        imports: vec![Import { file: import_rel, format: imported.format.clone(), offset_ms: 0, matched_words: 0, confidence: Confidence::High }],
+        pauses: vec![],
+        annotations: vec![],
+        frames: keyframes::select_frames(&[], &t.words, probe.duration_ms, 20),
+        contact_sheet: None,
+        readme: "README.md".into(),
+        extra: Default::default(),
+    };
+    render_and_write(&dir, &mut m, &t, &video_in)?;
+    std::fs::remove_file(&video_in)?;
+    Ok(dir)
+}

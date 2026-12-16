@@ -10,3 +10,4 @@ agentrec-core = { path = "../agentrec-core" }
 serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
+transcribe-cpp = { version = "=0.6.0", default-features = false }
