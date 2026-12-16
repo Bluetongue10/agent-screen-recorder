@@ -1,0 +1,270 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Transcript",
+  "type": "object",
+  "required": [
+    "granularity",
+    "language",
+    "schema"
+  ],
+  "properties": {
+    "granularity": {
+      "$ref": "#/definitions/Granularity"
+    },
+    "language": {
+      "type": "string"
+    },
+    "schema": {
+      "type": "string"
+    },
+    "segments": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Segment"
+      }
+    },
+    "speakers": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Speaker"
+      }
+    },
+    "tracks": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/TranscriptTrack"
+      }
+    },
+    "words": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Word"
+      }
+    }
+  },
+  "definitions": {
+    "Granularity": {
+      "type": "string",
+      "enum": [
+        "word",
+        "segment",
+        "cue"
+      ]
+    },
+    "Origin": {
+      "type": "string",
+      "enum": [
+        "on_device",
+        "import"
+      ]
+    },
+    "Segment": {
+      "type": "object",
+      "required": [
+        "end_ms",
+        "speaker",
+        "start_ms",
+        "text",
+        "track"
+      ],
+      "properties": {
+        "end_ms": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "speaker": {
+          "type": "string"
+        },
+        "start_ms": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "text": {
+          "type": "string"
+        },
+        "track": {
+          "$ref": "#/definitions/TrackId"
+        },
+        "words": {
+          "description": "Inclusive index range into `words`. Absent when `granularity` is not `word`.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0.0
+          },
+          "maxItems": 2,
+          "minItems": 2
+        }
+      }
+    },
+    "Speaker": {
+      "type": "object",
+      "required": [
+        "id",
+        "label",
+        "source"
+      ],
+      "properties": {
+        "id": {
+          "description": "Stable id: `you`, `call`, or a slug of an imported name such as `priya`.",
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/definitions/SpeakerSource"
+        }
+      }
+    },
+    "SpeakerSource": {
+      "type": "string",
+      "enum": [
+        "mic",
+        "system",
+        "import"
+      ]
+    },
+    "TrackId": {
+      "oneOf": [
+        {
+          "description": "The user's microphone. Speaker `you`.",
+          "type": "string",
+          "enum": [
+            "mic"
+          ]
+        },
+        {
+          "description": "System audio (the call). Speaker `call` unless an import names it.",
+          "type": "string",
+          "enum": [
+            "system"
+          ]
+        },
+        {
+          "description": "Words that came from an imported transcript file.",
+          "type": "string",
+          "enum": [
+            "import"
+          ]
+        }
+      ]
+    },
+    "TranscriptTrack": {
+      "type": "object",
+      "required": [
+        "id",
+        "origin"
+      ],
+      "properties": {
+        "audio": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "engine": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "file": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "$ref": "#/definitions/TrackId"
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "origin": {
+          "$ref": "#/definitions/Origin"
+        },
+        "used_for": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/UsedFor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "UsedFor": {
+      "oneOf": [
+        {
+          "description": "On-device words exist, so the import only supplies speaker names.",
+          "type": "string",
+          "enum": [
+            "speakers"
+          ]
+        },
+        {
+          "description": "The import is the only transcript.",
+          "type": "string",
+          "enum": [
+            "text"
+          ]
+        }
+      ]
+    },
+    "Word": {
+      "type": "object",
+      "required": [
+        "end_ms",
+        "speaker",
+        "start_ms",
+        "text",
+        "track"
+      ],
+      "properties": {
+        "confidence": {
+          "description": "A confidence hint from the engine, not a calibrated probability.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float"
+        },
+        "end_ms": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "speaker": {
+          "type": "string"
+        },
+        "start_ms": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "text": {
+          "type": "string"
+        },
+        "track": {
+          "$ref": "#/definitions/TrackId"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,769 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Manifest",
+  "type": "object",
+  "required": [
+    "audio",
+    "created_at",
+    "duration_ms",
+    "id",
+    "mode",
+    "readme",
+    "recorder",
+    "schema",
+    "title",
+    "transcript",
+    "video"
+  ],
+  "properties": {
+    "annotations": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Annotation"
+      }
+    },
+    "audio": {
+      "$ref": "#/definitions/Audio"
+    },
+    "captions": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "contact_sheet": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "duration_ms": {
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0.0
+    },
+    "frames": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Frame"
+      }
+    },
+    "id": {
+      "type": "string"
+    },
+    "imports": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Import"
+      }
+    },
+    "mode": {
+      "$ref": "#/definitions/Mode"
+    },
+    "pauses": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Pause"
+      }
+    },
+    "readme": {
+      "type": "string"
+    },
+    "recorder": {
+      "$ref": "#/definitions/Recorder"
+    },
+    "schema": {
+      "type": "string"
+    },
+    "source": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Source"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "title": {
+      "type": "string"
+    },
+    "transcript": {
+      "$ref": "#/definitions/TranscriptRef"
+    },
+    "video": {
+      "$ref": "#/definitions/Video"
+    }
+  },
+  "definitions": {
+    "Annotation": {
+      "description": "A tagged union by `kind`. The user picks a tool, so the record names the tool.",
+      "oneOf": [
+        {
+          "description": "Fields shared by every drawn annotation.",
+          "type": "object",
+          "required": [
+            "bbox",
+            "id",
+            "kind",
+            "points",
+            "style",
+            "t_end",
+            "t_start",
+            "width"
+          ],
+          "properties": {
+            "bbox": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "maxItems": 4,
+              "minItems": 4
+            },
+            "color": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "ink"
+              ]
+            },
+            "points": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "maxItems": 3,
+                "minItems": 3
+              }
+            },
+            "style": {
+              "$ref": "#/definitions/InkStyle"
+            },
+            "t_cleared": {
+              "description": "`null` means the mark stayed until the end.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "t_end": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "t_start": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "width": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0.0
+            }
+          }
+        },
+        {
+          "description": "Fields shared by every drawn annotation.",
+          "type": "object",
+          "required": [
+            "bbox",
+            "id",
+            "kind",
+            "t_end",
+            "t_start"
+          ],
+          "properties": {
+            "bbox": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "maxItems": 4,
+              "minItems": 4
+            },
+            "color": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "box"
+              ]
+            },
+            "t_cleared": {
+              "description": "`null` means the mark stayed until the end.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "t_end": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "t_start": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            }
+          }
+        },
+        {
+          "description": "Fields shared by every drawn annotation.",
+          "type": "object",
+          "required": [
+            "bbox",
+            "from",
+            "id",
+            "kind",
+            "t_end",
+            "t_start",
+            "to"
+          ],
+          "properties": {
+            "bbox": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "maxItems": 4,
+              "minItems": 4
+            },
+            "color": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "from": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "arrow"
+              ]
+            },
+            "t_cleared": {
+              "description": "`null` means the mark stayed until the end.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "t_end": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "t_start": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "to": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "maxItems": 2,
+              "minItems": 2
+            }
+          }
+        },
+        {
+          "description": "Fields shared by every drawn annotation.",
+          "type": "object",
+          "required": [
+            "bbox",
+            "id",
+            "kind",
+            "shape",
+            "t_end",
+            "t_start"
+          ],
+          "properties": {
+            "bbox": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "maxItems": 4,
+              "minItems": 4
+            },
+            "color": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "spotlight"
+              ]
+            },
+            "shape": {
+              "$ref": "#/definitions/SpotShape"
+            },
+            "t_cleared": {
+              "description": "`null` means the mark stayed until the end.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "t_end": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "t_start": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            }
+          }
+        },
+        {
+          "description": "A moment marked with the M chord. `at` is set only when placed with the pointer.",
+          "type": "object",
+          "required": [
+            "id",
+            "kind",
+            "t"
+          ],
+          "properties": {
+            "at": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "mark"
+              ]
+            },
+            "label": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "t": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            }
+          }
+        }
+      ]
+    },
+    "Audio": {
+      "type": "object",
+      "properties": {
+        "tracks": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/AudioTrack"
+          }
+        }
+      }
+    },
+    "AudioTrack": {
+      "type": "object",
+      "required": [
+        "channels",
+        "device",
+        "file",
+        "id",
+        "sample_rate"
+      ],
+      "properties": {
+        "channels": {
+          "type": "integer",
+          "format": "uint16",
+          "minimum": 0.0
+        },
+        "device": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "id": {
+          "$ref": "#/definitions/TrackId"
+        },
+        "sample_rate": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        }
+      }
+    },
+    "Confidence": {
+      "type": "string",
+      "enum": [
+        "high",
+        "low"
+      ]
+    },
+    "Frame": {
+      "type": "object",
+      "required": [
+        "file",
+        "id",
+        "reason",
+        "t"
+      ],
+      "properties": {
+        "annotations": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "clean_file": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "file": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/definitions/FrameReason"
+        },
+        "t": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "words": {
+          "description": "Inclusive index range into `transcript.json` `words`.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0.0
+          },
+          "maxItems": 2,
+          "minItems": 2
+        }
+      }
+    },
+    "FrameReason": {
+      "type": "string",
+      "enum": [
+        "annotation",
+        "mark",
+        "speech_cue",
+        "scene_change",
+        "start",
+        "end"
+      ]
+    },
+    "Granularity": {
+      "type": "string",
+      "enum": [
+        "word",
+        "segment",
+        "cue"
+      ]
+    },
+    "Import": {
+      "type": "object",
+      "required": [
+        "confidence",
+        "file",
+        "format",
+        "matched_words",
+        "offset_ms"
+      ],
+      "properties": {
+        "confidence": {
+          "$ref": "#/definitions/Confidence"
+        },
+        "file": {
+          "description": "Path inside the bundle, under `imports/`. The original file, unchanged.",
+          "type": "string"
+        },
+        "format": {
+          "description": "`vtt-zoom`, `vtt-teams`, `vtt`, `srt`, `text`, `agentrec-json`.",
+          "type": "string"
+        },
+        "matched_words": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "offset_ms": {
+          "description": "Add to an imported cue time to get bundle time.",
+          "type": "integer",
+          "format": "int64"
+        }
+      }
+    },
+    "InkStyle": {
+      "type": "string",
+      "enum": [
+        "pen",
+        "highlighter"
+      ]
+    },
+    "Mode": {
+      "type": "string",
+      "enum": [
+        "walkthrough",
+        "meeting",
+        "import"
+      ]
+    },
+    "Overlay": {
+      "description": "Whether agentrec's own windows (capsule, overlay, ink) are in the video.",
+      "type": "string",
+      "enum": [
+        "excluded",
+        "burned"
+      ]
+    },
+    "Pause": {
+      "type": "object",
+      "required": [
+        "duration_ms",
+        "t"
+      ],
+      "properties": {
+        "duration_ms": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "t": {
+          "description": "Bundle time where the pause was cut out.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
+    "Recorder": {
+      "type": "object",
+      "required": [
+        "capture",
+        "os",
+        "version"
+      ],
+      "properties": {
+        "capture": {
+          "type": "string"
+        },
+        "os": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      }
+    },
+    "Source": {
+      "type": "object",
+      "required": [
+        "height_px",
+        "kind",
+        "name",
+        "width_px"
+      ],
+      "properties": {
+        "height_px": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "kind": {
+          "$ref": "#/definitions/SourceKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "width_px": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        }
+      }
+    },
+    "SourceKind": {
+      "type": "string",
+      "enum": [
+        "display",
+        "window",
+        "region",
+        "file"
+      ]
+    },
+    "SpotShape": {
+      "type": "string",
+      "enum": [
+        "rect",
+        "ellipse"
+      ]
+    },
+    "TrackId": {
+      "oneOf": [
+        {
+          "description": "The user's microphone. Speaker `you`.",
+          "type": "string",
+          "enum": [
+            "mic"
+          ]
+        },
+        {
+          "description": "System audio (the call). Speaker `call` unless an import names it.",
+          "type": "string",
+          "enum": [
+            "system"
+          ]
+        },
+        {
+          "description": "Words that came from an imported transcript file.",
+          "type": "string",
+          "enum": [
+            "import"
+          ]
+        }
+      ]
+    },
+    "TranscriptRef": {
+      "type": "object",
+      "required": [
+        "file",
+        "granularity",
+        "language"
+      ],
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "granularity": {
+          "$ref": "#/definitions/Granularity"
+        },
+        "language": {
+          "type": "string"
+        }
+      }
+    },
+    "Video": {
+      "type": "object",
+      "required": [
+        "file",
+        "fps",
+        "height",
+        "overlay",
+        "width"
+      ],
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "fps": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "height": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "overlay": {
+          "$ref": "#/definitions/Overlay"
+        },
+        "subtitles": {
+          "description": "`mov_text` when the mp4 carries a soft subtitle track.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "width": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        }
+      }
+    }
+  }
+}

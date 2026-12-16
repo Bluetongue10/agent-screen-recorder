@@ -1,0 +1,180 @@
+use std::collections::HashSet;
+use std::path::{Component, Path};
+
+use crate::model::{Manifest, Transcript, BUNDLE_SCHEMA, TRANSCRIPT_SCHEMA};
+
+#[derive(Debug, Default, Clone)]
+pub struct Report {
+    pub errors: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+impl Report {
+    pub fn ok(&self) -> bool {
+        self.errors.is_empty()
+    }
+}
+
+const TIME_SLACK_MS: u64 = 1000;
+const MAX_FRAMES: usize = 20;
+
+pub fn validate_bundle(dir: &Path) -> Report {
+    let mut r = Report::default();
+    let Some(m) = parse::<Manifest>(dir, "manifest.json", &mut r) else {
+        return r;
+    };
+    if m.schema != BUNDLE_SCHEMA {
+        r.errors.push(format!("manifest.json: schema is {:?}, expected {BUNDLE_SCHEMA:?}", m.schema));
+    }
+
+    let mut refs: Vec<(String, &str)> = vec![
+        ("video.file".into(), &m.video.file),
+        ("transcript.file".into(), &m.transcript.file),
+        ("readme".into(), &m.readme),
+    ];
+    if let Some(c) = &m.captions {
+        refs.push(("captions".into(), c));
+    }
+    if let Some(c) = &m.contact_sheet {
+        refs.push(("contact_sheet".into(), c));
+    }
+    for t in &m.audio.tracks {
+        refs.push((format!("audio.tracks[{:?}].file", t.id), &t.file));
+    }
+    for (i, imp) in m.imports.iter().enumerate() {
+        refs.push((format!("imports[{i}].file"), &imp.file));
+    }
+    for f in &m.frames {
+        refs.push((format!("frames[{}].file", f.id), &f.file));
+        if let Some(c) = &f.clean_file {
+            refs.push((format!("frames[{}].clean_file", f.id), c));
+        }
+    }
+    for (field, rel) in &refs {
+        check_file(dir, field, rel, &mut r);
+    }
+
+    let limit = m.duration_ms + TIME_SLACK_MS;
+    let check_t = |what: String, t: u64, r: &mut Report| {
+        if t > limit {
+            r.errors.push(format!("{what}: {t} ms is past duration_ms {} (+{TIME_SLACK_MS} ms slack)", m.duration_ms));
+        }
+    };
+
+    let mut ids = HashSet::new();
+    for a in &m.annotations {
+        if !ids.insert(a.id()) {
+            r.errors.push(format!("annotations: duplicate id {:?}", a.id()));
+        }
+        if let Some(s) = a.stroke() {
+            check_t(format!("annotation {} t_start", s.id), s.t_start, &mut r);
+            check_t(format!("annotation {} t_end", s.id), s.t_end, &mut r);
+            if let Some(c) = s.t_cleared {
+                check_t(format!("annotation {} t_cleared", s.id), c, &mut r);
+            }
+            if s.t_start > s.t_end {
+                r.errors.push(format!("annotation {}: t_start {} after t_end {}", s.id, s.t_start, s.t_end));
+            }
+            if s.bbox[2] < 0 || s.bbox[3] < 0 {
+                r.errors.push(format!("annotation {}: negative bbox size {:?}", s.id, s.bbox));
+            }
+        } else {
+            check_t(format!("annotation {} t", a.id()), a.t(), &mut r);
+        }
+    }
+    for p in &m.pauses {
+        check_t("pause t".into(), p.t, &mut r);
+    }
+    for f in &m.frames {
+        check_t(format!("frame {} t", f.id), f.t, &mut r);
+        for a in &f.annotations {
+            if !ids.contains(a.as_str()) {
+                r.errors.push(format!("frame {}: references unknown annotation {a:?}", f.id));
+            }
+        }
+    }
+    if m.frames.len() > MAX_FRAMES {
+        r.warnings.push(format!("{} frames; agents read at most {MAX_FRAMES} images per turn", m.frames.len()));
+    }
+
+    let Some(t) = parse::<Transcript>(dir, &m.transcript.file, &mut r) else {
+        return r;
+    };
+    if t.schema != TRANSCRIPT_SCHEMA {
+        r.errors.push(format!("{}: schema is {:?}, expected {TRANSCRIPT_SCHEMA:?}", m.transcript.file, t.schema));
+    }
+    if t.granularity != m.transcript.granularity {
+        r.warnings.push(format!("transcript granularity {:?} differs from manifest {:?}", t.granularity, m.transcript.granularity));
+    }
+    let n = t.words.len();
+    let check_range = |what: String, range: Option<[u32; 2]>, r: &mut Report| {
+        if let Some([a, b]) = range {
+            if a > b || b as usize >= n {
+                r.errors.push(format!("{what}: word range [{a}, {b}] out of bounds for {n} words"));
+            }
+        }
+    };
+    for f in &m.frames {
+        check_range(format!("frame {}", f.id), f.words, &mut r);
+    }
+    let speakers: HashSet<&str> = t.speakers.iter().map(|s| s.id.as_str()).collect();
+    let mut prev = 0;
+    for (i, s) in t.segments.iter().enumerate() {
+        check_range(format!("segment {i}"), s.words, &mut r);
+        check_t(format!("segment {i} end_ms"), s.end_ms, &mut r);
+        if s.start_ms > s.end_ms {
+            r.errors.push(format!("segment {i}: start_ms {} after end_ms {}", s.start_ms, s.end_ms));
+        }
+        if s.start_ms < prev {
+            r.errors.push(format!("segment {i}: start_ms {} before previous segment's {prev}; segments must be sorted", s.start_ms));
+        }
+        prev = s.start_ms;
+        if !speakers.contains(s.speaker.as_str()) {
+            r.warnings.push(format!("segment {i}: speaker {:?} not in speakers", s.speaker));
+        }
+    }
+    for (i, w) in t.words.iter().enumerate() {
+        check_t(format!("word {i} end_ms"), w.end_ms, &mut r);
+        if w.start_ms > w.end_ms {
+            r.errors.push(format!("word {i}: start_ms {} after end_ms {}", w.start_ms, w.end_ms));
+        }
+    }
+    if t.words.iter().any(|w| !speakers.contains(w.speaker.as_str())) {
+        r.warnings.push("some words name a speaker not in speakers".into());
+    }
+    r
+}
+
+fn parse<T: serde::de::DeserializeOwned>(dir: &Path, rel: &str, r: &mut Report) -> Option<T> {
+    if !safe_rel(rel) {
+        r.errors.push(format!("{rel}: path must be relative and stay inside the bundle"));
+        return None;
+    }
+    let bytes = match std::fs::read(dir.join(rel)) {
+        Ok(b) => b,
+        Err(e) => {
+            r.errors.push(format!("{rel}: {e}"));
+            return None;
+        }
+    };
+    match serde_json::from_slice(&bytes) {
+        Ok(v) => Some(v),
+        Err(e) => {
+            r.errors.push(format!("{rel}: {e}"));
+            None
+        }
+    }
+}
+
+fn check_file(dir: &Path, field: &str, rel: &str, r: &mut Report) {
+    if !safe_rel(rel) {
+        r.errors.push(format!("{field}: {rel:?} must be relative and stay inside the bundle"));
+    } else if !dir.join(rel).is_file() {
+        r.errors.push(format!("{field}: {rel} does not exist"));
+    }
+}
+
+fn safe_rel(rel: &str) -> bool {
+    let p = Path::new(rel);
+    !rel.is_empty() && p.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
+}

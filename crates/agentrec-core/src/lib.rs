@@ -1,2 +1,13 @@
+pub mod align;
+pub mod attach;
+pub mod bundle;
+pub mod captions;
+pub mod import;
+pub mod keyframes;
 pub mod model;
+pub mod readme;
+pub mod schema;
+pub mod segment;
+pub mod validate;
+
 pub use model::*;
