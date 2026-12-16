@@ -1,0 +1,22 @@
+WEBVTT
+
+00:00:02.560 --> 00:00:07.440
+<v Call>Thanks for joining. The checkout page is
+failing for some customers since the
+
+00:00:07.440 --> 00:00:09.200
+<v Call>release on Monday.
+
+00:00:09.520 --> 00:00:15.280
+<v Call>I saw the alerts. Which step fails? The
+address form or the payment step?
+
+00:00:15.600 --> 00:00:20.640
+<v Call>The payment step. When the card form
+loads, the pay button stays gray and
+
+00:00:20.640 --> 00:00:22.240
+<v Call>nothing happens.
+
+00:00:22.520 --> 00:00:25.560
+<v You>Here is the login page on a narrow window.

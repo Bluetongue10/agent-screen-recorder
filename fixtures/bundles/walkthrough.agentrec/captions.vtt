@@ -1,0 +1,17 @@
+WEBVTT
+
+00:00:00.720 --> 00:00:05.680
+<v You>Here is the login page on a narrow window.
+Look at the top right corner of the
+
+00:00:05.680 --> 00:00:11.680
+<v You>header. The login button slides under the
+search field when the window gets narrow.
+
+00:00:11.680 --> 00:00:16.720
+<v You>I will draw a box around it, and this
+arrow shows where the button should sit.
+
+00:00:16.720 --> 00:00:20.960
+<v You>The error banner below also overlaps the
+footer after a resize.

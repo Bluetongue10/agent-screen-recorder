@@ -1,0 +1,172 @@
+{
+  "schema": "agentrec.bundle/v1",
+  "id": "01JFBFIXTUREMEETING0000000",
+  "title": "Checkout sync",
+  "created_at": "2026-12-16T11:31:00Z",
+  "duration_ms": 25800,
+  "mode": "meeting",
+  "recorder": {
+    "version": "0.1.0",
+    "os": "Debian 13 (X11)",
+    "capture": "ffmpeg-x11grab"
+  },
+  "video": {
+    "file": "video.mp4",
+    "width": 1280,
+    "height": 800,
+    "fps": 5,
+    "overlay": "burned"
+  },
+  "source": {
+    "kind": "display",
+    "name": ":12",
+    "width_px": 1280,
+    "height_px": 800
+  },
+  "audio": {
+    "tracks": [
+      {
+        "id": "mic",
+        "file": "audio/mic.wav",
+        "device": "mic",
+        "sample_rate": 16000,
+        "channels": 1
+      },
+      {
+        "id": "system",
+        "file": "audio/system.wav",
+        "device": "speakers.monitor",
+        "sample_rate": 16000,
+        "channels": 1
+      }
+    ]
+  },
+  "transcript": {
+    "file": "transcript.json",
+    "language": "en",
+    "granularity": "word"
+  },
+  "captions": "captions.vtt",
+  "imports": [],
+  "pauses": [],
+  "annotations": [
+    {
+      "kind": "box",
+      "id": "a1",
+      "t_start": 18200,
+      "t_end": 18900,
+      "t_cleared": null,
+      "color": "#FF3B30",
+      "bbox": [
+        1112,
+        10,
+        136,
+        52
+      ]
+    },
+    {
+      "kind": "arrow",
+      "id": "a2",
+      "t_start": 19500,
+      "t_end": 19900,
+      "t_cleared": null,
+      "color": "#FF3B30",
+      "bbox": [
+        700,
+        300,
+        420,
+        260
+      ],
+      "from": [
+        700,
+        560
+      ],
+      "to": [
+        1120,
+        300
+      ]
+    },
+    {
+      "kind": "mark",
+      "id": "m1",
+      "t": 11200,
+      "label": "which step fails"
+    },
+    {
+      "kind": "mark",
+      "id": "m2",
+      "t": 23500,
+      "label": "narrow window",
+      "at": [
+        640,
+        400
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "f01",
+      "t": 500,
+      "reason": "start",
+      "annotations": [],
+      "file": "frames/f01.png",
+      "words": [
+        0,
+        4
+      ]
+    },
+    {
+      "id": "f02",
+      "t": 11200,
+      "reason": "mark",
+      "annotations": [
+        "m1"
+      ],
+      "file": "frames/f02.png",
+      "words": [
+        11,
+        29
+      ]
+    },
+    {
+      "id": "f03",
+      "t": 19900,
+      "reason": "annotation",
+      "annotations": [
+        "a1",
+        "a2"
+      ],
+      "file": "frames/f03.png",
+      "words": [
+        30,
+        50
+      ]
+    },
+    {
+      "id": "f04",
+      "t": 23500,
+      "reason": "mark",
+      "annotations": [
+        "m2"
+      ],
+      "file": "frames/f04.png",
+      "words": [
+        40,
+        54
+      ]
+    },
+    {
+      "id": "f05",
+      "t": 25300,
+      "reason": "end",
+      "annotations": [],
+      "file": "frames/f05.png",
+      "words": [
+        45,
+        54
+      ]
+    }
+  ],
+  "contact_sheet": "contact-sheet.png",
+  "readme": "README.md"
+}
