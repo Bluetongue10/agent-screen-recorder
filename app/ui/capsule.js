@@ -1,6 +1,7 @@
-import { invoke, listen, fmtTime, meter } from "./api.js";
+import { updateLogo, invoke, listen, fmtTime, meter } from "./api.js";
 
 const cap = document.getElementById("cap");
+const controls = document.getElementById("controls");
 let state = null;
 let setup = null;
 let clock = { base: 0, at: 0, running: false };
@@ -34,14 +35,14 @@ function render() {
 		case "countdown": {
 			const n = Math.max(1, state.countdown || 3);
 			const ticks = [3, 2, 1].map((t) => `<i class="${t >= n ? "on" : ""}"></i>`).join("");
-			cap.innerHTML = `<span class="count">${n}</span><span class="ticks">${ticks}</span><span class="vr"></span>`
+			controls.innerHTML = `<span class="count">${n}</span><span class="ticks">${ticks}</span><span class="vr"></span>`
 				+ `<span class="msg">${sources()} in ${n} s <em>·</em> <span class="kbd dark">Esc</span> cancels</span><span class="grow"></span>`
 				+ `<span class="btns">${btn("cancel_countdown", "close", "", "Cancel (Esc)")}</span>`;
 			break;
 		}
 		case "paused":
 			cap.className = "capsule dark paused";
-			cap.innerHTML = `<span class="i i-pause" style="color:var(--ink-amber)"></span>${time}<span class="mode">PAUSED</span><span class="vr"></span>`
+			controls.innerHTML = `<span class="i i-pause" style="color:var(--ink-amber)"></span>${time}<span class="mode">PAUSED</span><span class="vr"></span>`
 				+ `<span class="msg"><em>mic and screen held</em></span>${nocall}<span class="grow"></span><span class="vr"></span>`
 				+ `<span class="btns">${btn("toggle_pause", "play", "resume", "Resume")}${btn("stop_recording", "stop", "stop", "Stop and save")}</span>`;
 			break;
@@ -49,19 +50,20 @@ function render() {
 		case "drawing": {
 			const drawing = state.phase === "drawing";
 			const mode = drawing ? "DRAWING" : meeting ? "MEETING" : "WALKTHROUGH";
-			cap.innerHTML = `<span class="i i-rec recdot"></span>${time}<span class="mode">${mode}</span><span class="vr"></span>${levels()}${nocall}<span class="grow"></span><span class="vr"></span>`
+			controls.innerHTML = `<span class="i i-rec recdot"></span>${time}<span class="mode">${mode}</span><span class="vr"></span>${levels()}${nocall}<span class="grow"></span><span class="vr"></span>`
 				+ `<span class="btns">${btn("toggle_draw", "pen", drawing ? "on" : "", "Draw")}${btn("mark", "flag", "", "Mark this moment")}`
 				+ (meeting ? btn("toggle_overlay", "captions", state.overlay_visible ? "on" : "", "Transcript overlay") : "")
 				+ `${btn("toggle_pause", "pause", "", "Pause")}${btn("stop_recording", "stop", "stop", "Stop and save")}</span>`;
 			break;
 		}
 		default:
-			cap.innerHTML = `<span class="i i-rec" style="color:#6B7078"></span><span class="msg"><em>${state.phase === "processing" ? "processing the last recording" : "not recording"}</em></span>`;
+			controls.innerHTML = `<span class="i i-rec" style="color:#6B7078"></span><span class="msg"><em>${state.phase === "processing" ? "processing the last recording" : "not recording"}</em></span>`;
 	}
 	for (const el of cap.querySelectorAll("*")) if (!el.closest("button")) el.setAttribute("data-tauri-drag-region", "");
 }
 
 function apply(next) {
+	updateLogo(next.phase);
 	state = next;
 	const running = state.phase === "recording" || state.phase === "drawing";
 	clock = { base: state.elapsed_ms || 0, at: performance.now(), running };

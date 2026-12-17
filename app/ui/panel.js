@@ -1,4 +1,4 @@
-import { invoke, listen, fileUrl, fmtTime, esc, meter } from "./api.js";
+import { updateLogo, invoke, listen, fileUrl, fmtTime, esc, meter } from "./api.js";
 import { renderReview } from "./review.js";
 
 const main = document.getElementById("main");
@@ -237,6 +237,7 @@ function render() {
 }
 
 function apply(next) {
+	updateLogo(next.phase);
 	state = next;
 	clock = { base: state.elapsed_ms || 0, at: performance.now(), running: state.phase === "recording" || state.phase === "drawing" };
 	render();

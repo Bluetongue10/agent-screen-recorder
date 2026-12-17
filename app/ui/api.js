@@ -49,3 +49,11 @@ export function meter(level, n, opts = {}) {
 	}
 	return html;
 }
+
+export function updateLogo(phase) {
+	const logo = document.querySelector(".titlebar .logo, .capsule .logo");
+	if (!logo) return;
+	const recording = phase === "recording" || phase === "drawing";
+	const src = recording ? "assets/jt-1-anim.svg" : "assets/logo.svg";
+	if (logo.getAttribute("src") !== src) logo.src = src;
+}

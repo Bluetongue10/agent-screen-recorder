@@ -1,4 +1,4 @@
-import { invoke, listen, fmtTime, esc, isMock } from "./api.js";
+import { updateLogo, invoke, listen, fmtTime, esc, isMock } from "./api.js";
 
 const root = document.getElementById("root");
 const caption = new URLSearchParams(location.search).get("layout") === "caption";
@@ -65,6 +65,7 @@ function render() {
 }
 
 function onState(s) {
+	updateLogo(s.phase);
 	const el = document.getElementById("sources");
 	if (el) el.textContent = s.phase === "paused" ? "paused" : `listening · ${s.mode === "meeting" ? "2 sources" : "mic"}`;
 }

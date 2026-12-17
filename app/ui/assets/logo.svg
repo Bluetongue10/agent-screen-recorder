@@ -9,8 +9,8 @@
     <linearGradient id="phosphor" x1=".55" y1=".4" x2=".32" y2="1">
       <stop stop-color="#fbfffd"/><stop offset=".47" stop-color="#c3fff2"/><stop offset="1" stop-color="#52eebf"/>
     </linearGradient>
-    <path id="rings" fill-rule="evenodd" d="M56 12h16v4h8v4h8v4h8v4h8v4h8v64h-8v4h-8v4h-8v4h-8v4h-8v4h-16v-4h-8v-4h-8v-4h-8v-4h-8v-4h-8v-64h8v-4h8v-4h8v-4h8v-4h8v-4ZM56 20h16v4h8v4h8v4h8v4h8v56h-8v4h-8v4h-8v4h-8v4h-16v-4h-8v-4h-8v-4h-8v-4h-8v-56h8v-4h8v-4h8v-4h8v-4ZM56 32h16v4h8v4h8v4h8v40h-8v4h-8v4h-8v4h-16v-4h-8v-4h-8v-4h-8v-40h8v-4h8v-4h8v-4ZM56 40h16v4h8v4h8v32h-8v4h-8v4h-16v-4h-8v-4h-8v-32h8v-4h8v-4Z"/>
-    <clipPath id="pixels"><path clip-rule="evenodd" d="M56 12h16v4h8v4h8v4h8v4h8v4h8v64h-8v4h-8v4h-8v4h-8v4h-8v4h-16v-4h-8v-4h-8v-4h-8v-4h-8v-4h-8v-64h8v-4h8v-4h8v-4h8v-4h8v-4ZM56 20h16v4h8v4h8v4h8v4h8v56h-8v4h-8v4h-8v4h-8v4h-16v-4h-8v-4h-8v-4h-8v-4h-8v-56h8v-4h8v-4h8v-4h8v-4ZM56 32h16v4h8v4h8v4h8v40h-8v4h-8v4h-8v4h-16v-4h-8v-4h-8v-4h-8v-40h8v-4h8v-4h8v-4ZM56 40h16v4h8v4h8v32h-8v4h-8v4h-16v-4h-8v-4h-8v-32h8v-4h8v-4Z"/></clipPath>
+    <path id="rings" fill-rule="evenodd" clip-rule="evenodd" d="M56 12h16v4h8v4h8v4h8v4h8v4h8v64h-8v4h-8v4h-8v4h-8v4h-8v4h-16v-4h-8v-4h-8v-4h-8v-4h-8v-4h-8v-64h8v-4h8v-4h8v-4h8v-4h8v-4ZM56 22h16v4h8v4h8v4h8v4h8v52h-8v4h-8v4h-8v4h-8v4h-16v-4h-8v-4h-8v-4h-8v-4h-8v-52h8v-4h8v-4h8v-4h8v-4ZM56 31h16v4h8v4h8v4h8v42h-8v4h-8v4h-8v4h-16v-4h-8v-4h-8v-4h-8v-42h8v-4h8v-4h8v-4ZM56 41h16v4h8v4h8v30h-8v4h-8v4h-16v-4h-8v-4h-8v-30h8v-4h8v-4Z"/>
+    <clipPath id="pixels"><use clip-rule="evenodd" xlink:href="#rings"/></clipPath>
     <pattern id="scan" width="4" height="4" patternUnits="userSpaceOnUse">
       <path fill="#047568" d="M0 0h2v2H0zM2 2h2v2H2z"/>
     </pattern>
