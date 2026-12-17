@@ -12,21 +12,30 @@ export DISPLAY="${DISPLAY:-:12}" WEBKIT_DISABLE_DMABUF_RENDERER=1 AGENTREC_REPO=
 export AGENTREC_FAKE_MIC="${AGENTREC_FAKE_MIC-fixtures/audio/narration.wav}"
 fake="$AGENTREC_FAKE_MIC"; [ -n "$fake" ] || unset AGENTREC_FAKE_MIC
 lib="${AGENTREC_LIBRARY:-$HOME/Recordings/agentrec}"
-out="build-review/e2e-$mode-evidence.txt"
+dir="${AGENTREC_EVIDENCE:-build-review}"
+mkdir -p "$dir" "$lib"
+out="$dir/e2e-$mode-evidence.txt"
 agentrec=target/release/agentrec
-shot() { ffmpeg -loglevel error -y -f x11grab -video_size 1920x1200 -i "$DISPLAY" -frames:v 1 -update 1 "build-review/$1.png"; }
+shot() { ffmpeg -loglevel error -y -f x11grab -video_size 1920x1200 -i "$DISPLAY" -frames:v 1 -update 1 "$dir/$1.png"; }
 panel_shot() {
   local geo; geo=$(xdotool search --name '^agentrec$' getwindowgeometry --shell | tail -n +2 | head -3 | tr '\n' ' ')
   eval "$geo"
-  ffmpeg -loglevel error -y -f x11grab -video_size 1280x800 -i "$DISPLAY+$X,$Y" -frames:v 1 -update 1 "build-review/$1.png"
+  ffmpeg -loglevel error -y -f x11grab -video_size 1280x800 -i "$DISPLAY+$X,$Y" -frames:v 1 -update 1 "$dir/$1.png"
 }
 
 live=false; [ "$mode" = meeting ] && live=true
-rm -f /tmp/agentrec-call.txt
-mkdir -p ~/.config/agentrec
-echo "{\"mode\":\"$mode\",\"system_audio\":$live,\"live\":$live,\"overlay_layout\":\"side\"}" > ~/.config/agentrec/settings.json
-pkill -x agentrec-app || true; pkill -x paplay || true; sleep 1
-(setsid target/release/agentrec-app > "/tmp/agentrec-e2e-$mode.log" 2>&1 &)
+if pgrep -x agentrec-app >/dev/null; then echo 'Close the running agentrec app before this check.' >&2; exit 1; fi
+XDG_CONFIG_HOME="$(mktemp -d)"
+export XDG_CONFIG_HOME
+mkdir -p "$XDG_CONFIG_HOME/agentrec"
+echo "{\"mode\":\"$mode\",\"system_audio\":$live,\"live\":$live,\"overlay_layout\":\"side\"}" > "$XDG_CONFIG_HOME/agentrec/settings.json"
+target/release/agentrec-app > "$XDG_CONFIG_HOME/app.log" 2>&1 &
+app=$!
+cleanup() {
+  kill "$app" ${call:-} 2>/dev/null || true
+  wait "$app" || true
+}
+trap cleanup EXIT
 for i in $(seq 1 40); do $agentrec panel >/dev/null 2>&1 && break; sleep 0.5; done
 sleep 4
 before=$(ls -d "$lib"/*.agentrec 2>/dev/null | sort || true)
@@ -39,26 +48,40 @@ xdotool key ctrl+alt+shift+space; echo "start: xdotool key ctrl+alt+shift+space"
 sleep 1.2; shot "e2e-$mode-countdown"
 sleep 2.3
 if [ "$mode" = meeting ]; then
-  call_t0=$(date +%s.%N)
-  (timeout 75 scripts/play-fixture-call.sh; echo "call playback exit $? after $(python3 -c "print(round($(date +%s.%N)-$call_t0,1))") s" > /tmp/agentrec-call.txt) &
+  timeout 75 scripts/play-fixture-call.sh &
+  call=$!
 fi
 sleep 4
 xdotool key ctrl+alt+shift+d; echo "draw: xdotool key ctrl+alt+shift+d"
 sleep 2.5
+xdotool search --onlyvisible --name '^agentrec draw$' getwindowgeometry
+xdotool search --onlyvisible --name '^agentrec capsule$' getwindowgeometry
 xdotool mousemove 400 300 mousedown 1 mousemove 450 320 mousemove 560 340 mousemove 612 348 mouseup 1
 echo "box: drag (400,300) -> (612,348), expect bbox [400,300,212,48]"
 sleep 0.4; xdotool key a; sleep 0.2
 xdotool mousemove 900 700 mousedown 1 mousemove 1000 600 mousemove 1100 500 mouseup 1
 echo "arrow: (900,700) -> (1100,500), expect from [900,700] to [1100,500]"
+stroke() {
+  xdotool key "$1" sleep .15 mousemove "$2" "$3" mousedown 1 sleep .12 mousemove "$4" "$5" sleep .12 mousemove "$6" "$7" sleep .12 mouseup 1
+}
+xdotool key 3
+stroke p 4 4 200 137 320 95
+xdotool key 2
+stroke h 720 795 920 802 1120 795
+stroke s 260 215 510 350 760 515
+xdotool key 1
+stroke b 1916 1196 1800 1080 1676 956
+xdotool key c sleep .2 key ctrl+z
 sleep 0.4; xdotool mousemove 1300 420; xdotool key m
 echo "pointer mark: M in draw mode at (1300,420), expect at [1300,420]"
 sleep 0.4; shot "e2e-$mode-draw"
 xdotool key Escape; sleep 1.5
 xdotool key ctrl+alt+shift+m; echo "mark: xdotool key ctrl+alt+shift+m"
 sleep 2
-t_pause=$(date +%s.%N); xdotool key ctrl+alt+shift+p; sleep 3; xdotool key ctrl+alt+shift+p; t_resume=$(date +%s.%N)
+shot "e2e-$mode-active"
+t_pause=$(date +%s.%N); xdotool key ctrl+alt+shift+p; sleep 1; shot "e2e-$mode-paused"; sleep 1.6; xdotool key ctrl+alt+shift+p; t_resume=$(date +%s.%N)
 echo "pause chord held for $(python3 -c "print(round($t_resume-$t_pause,2))") s"
-if [ "$mode" = meeting ]; then sleep 16; shot e2e-meeting-call; else sleep 6; fi
+if [ "$mode" = meeting ]; then sleep 6; shot e2e-meeting-resume; sleep 10; shot e2e-meeting-call; else sleep 6; fi
 xdotool key ctrl+alt+shift+space; echo "stop: xdotool key ctrl+alt+shift+space at $(date +%T)"
 sleep 1.5; panel_shot "e2e-$mode-processing"
 new=""
@@ -70,7 +93,7 @@ for i in $(seq 1 150); do
 done
 echo "bundle ready at $(date +%T): $new"
 python3 -c "w0,u0='$clock0'.split(); import time; w1=time.time(); u1=float(open('/proc/uptime').read().split()[0]); j=(w1-float(w0))-(u1-float(u0)); print(f'clock check: wall clock moved {j:+.1f} s relative to uptime during the run' + (' (JUMP: durations in this run are not trustworthy)' if abs(j) > 1 else ''))"
-pkill -x paplay || true; sleep 1; cat /tmp/agentrec-call.txt 2>/dev/null || true
+if [ -n "${call:-}" ]; then kill "$call" 2>/dev/null || true; fi
 sleep 3; panel_shot "e2e-$mode-review"
 $agentrec validate "$new"
 python3 - "$new" "$mode" "$fake" <<'PY'
@@ -130,7 +153,18 @@ if mode == "meeting":
     check(len(sysw) > 10, f"B5 system transcript has {len(sysw)} words, speakers {[x['id'] for x in t['speakers']]}")
 anns = {a["kind"]: a for a in m["annotations"] if a["kind"] != "mark"}
 marks = [a for a in m["annotations"] if a["kind"] == "mark"]
-box = anns.get("box"); arrow = anns.get("arrow")
+drawings = m["annotations"]
+check((m["video"]["width"],m["video"]["height"]) == (1920,1200), "full display video")
+check(any(a.get("bbox") == [1676,956,240,240] for a in drawings), "bottom right square")
+for style,start,end in [("pen",[4,4],[320,95]),("highlighter",[720,795],[1120,795])]:
+    line = next((a for a in drawings if a.get("style")==style), None)
+    check(line and line["points"][0][:2] == start and line["points"][-1][:2] == end, f"{style} endpoints {start} and {end}")
+check(anns.get("spotlight",{}).get("bbox")==[260,215,500,300], "spotlight bounds")
+check(len(m["pauses"]) == 1, "pause and resume")
+for a in drawings:
+    if "t_end" in a:
+        check(0 <= a["t_start"] <= a["t_end"] <= a["t_cleared"] <= m["duration_ms"], f"{a['id']} interval {a['t_start']}..{a['t_end']}, cleared at {a['t_cleared']}")
+box = next((a for a in drawings if a["kind"] == "box"), None); arrow = anns.get("arrow")
 check(box is not None and max(abs(x-y) for x,y in zip(box["bbox"],[400,300,212,48])) <= 2, f"B6 manifest box bbox {box and box['bbox']} vs [400,300,212,48]")
 check(arrow is not None and arrow["from"] == [900,700] and arrow["to"] == [1100,500], f"B6 manifest arrow from {arrow and arrow['from']} to {arrow and arrow['to']}")
 check(any(mk.get("at") == [1300,420] for mk in marks), f"B6 pointer mark at {[mk.get('at') for mk in marks]} includes [1300,420]")
@@ -139,10 +173,16 @@ check(box is not None and box["t_cleared"] is not None, f"freeze-and-mark: box t
 frames = m["frames"]
 in_frames = {a for f in frames for a in f["annotations"]}
 ann_ids = [a["id"] for a in m["annotations"]]
+for a in drawings:
+    if a["kind"] == "mark":
+        check(any(a["id"] in f["annotations"] and f["t"] == a["t"] for f in frames), f"key frame at {a['id']} time")
+    else:
+        check(any(a["id"] in f["annotations"] and a["t_end"] <= f["t"] < a["t_cleared"] for f in frames), f"{a['id']} in a frame before clear")
 check(all(i in in_frames for i in ann_ids) and m.get("contact_sheet"), f"B5 every annotation and mark is in a key frame: {[(f['id'], f['t'], f['reason'], f['annotations']) for f in frames]}, contact sheet {m.get('contact_sheet')}")
 lat = os.path.join(os.path.dirname(b), ".work", m["id"], "live-latency.json")
 if os.path.exists(lat):
     L = json.load(open(lat)); print(f"B7 live pass committed {L['words']} words; speech-to-commit latency median {L['median_ms']} ms, p90 {L['p90_ms']} ms, max {L['max_ms']} ms")
 print("RESULT:", "all checks passed" if not fails else f"{len(fails)} failed")
+sys.exit(bool(fails))
 PY
 } 2>&1 | tee "$out"
