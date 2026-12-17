@@ -1,9 +1,9 @@
 //! Live transcript for the overlay. A draft only: the final pass after stop
 //! replaces it, and it is never written into the bundle.
 
-use crate::capture::tail_raw;
+use crate::capture::audio_window;
 use crate::ffmpeg::rms_db;
-use crate::transcribe::Engine;
+use crate::transcribe::{Engine, RawWord};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,14 +28,6 @@ pub struct LiveLine {
     pub speaker: &'static str,
     pub text: String,
     pub draft: String,
-}
-
-#[derive(Debug, Clone)]
-struct LiveWord {
-    t: u64,
-    end: u64,
-    text: String,
-    speaker: &'static str,
 }
 
 fn norm(w: &str) -> String {
@@ -65,50 +57,47 @@ pub fn spawn(engine: Engine, src: Arc<Mutex<LiveSource>>, on_update: impl Fn(Vec
     let thread = std::thread::spawn(move || {
         let mut latencies = vec![];
         let Ok(mut session) = engine.session() else { return latencies };
-        let mut committed: Vec<LiveWord> = vec![];
-        let mut prev: Vec<LiveWord> = vec![];
+        let mut mic = Track::default();
+        let mut system = Track::default();
         while !flag.load(Ordering::SeqCst) {
             let tick = Instant::now();
             let s = src.lock().unwrap().clone();
             if !s.paused {
-                if let Some(mic_path) = &s.mic {
-                    let mic = tail_raw(mic_path, WINDOW_MS);
-                    let sys = s.system.as_ref().map(|p| tail_raw(p, WINDOW_MS)).unwrap_or_default();
-                    let n = mic.len().max(sys.len());
-                    let len = |p: &PathBuf| std::fs::metadata(p).map(|m| m.len() / 32).unwrap_or(0);
-                    let audio_len_ms = len(mic_path).max(s.system.as_ref().map(len).unwrap_or(0));
-                    let window_start = s.seg_offset_ms + audio_len_ms.saturating_sub(n as u64 / 16);
-                    let at = |v: &[f32], i: usize| v.get(i + v.len() - n.min(v.len())).copied().unwrap_or(0.0);
-                    let mix: Vec<f32> = (0..n).map(|i| (at(&mic, i) + at(&sys, i)).clamp(-1.0, 1.0)).collect();
-                    let words = session.run(&mix, 0).unwrap_or_default();
-                    let span = |v: &[f32], a: u64, b: u64| {
-                        let off = n - v.len().min(n);
-                        let (a, b) = ((a * 16) as usize, (b * 16) as usize);
-                        let (a, b) = (a.saturating_sub(off).min(v.len()), b.saturating_sub(off).min(v.len()));
-                        rms_db(&v[a..b])
-                    };
-                    let cur: Vec<LiveWord> = words
-                        .iter()
-                        .map(|w| LiveWord {
-                            t: window_start + w.start_ms,
-                            end: window_start + w.end_ms,
-                            text: w.text.clone(),
-                            speaker: if s.system.is_some() && span(&sys, w.start_ms, w.end_ms) > span(&mic, w.start_ms, w.end_ms) { "call" } else { "you" },
-                        })
-                        .collect();
-                    let last_end = committed.last().map(|w| w.end).unwrap_or(0);
-                    let now_ms = s.seg_offset_ms + audio_len_ms;
-                    for w in &cur {
-                        let agreed = prev.iter().any(|p| norm(&p.text) == norm(&w.text) && p.t.abs_diff(w.t) < 300);
-                        if agreed && w.t >= last_end.saturating_sub(100) && !committed.iter().any(|c| c.t.abs_diff(w.t) < 100 && norm(&c.text) == norm(&w.text)) {
-                            latencies.push(now_ms.saturating_sub(w.end) + tick.elapsed().as_millis() as u64);
-                            committed.push(w.clone());
-                        }
+                for (is_mic, path) in [(true, s.mic.as_ref()), (false, s.system.as_ref())] {
+                    let track = if is_mic { &mut mic } else { &mut system };
+                    let Some(path) = path else { continue };
+                    if track.path.as_ref() != Some(path) {
+                        track.path = Some(path.clone());
+                        track.previous.clear();
+                        track.audio_ms = 0;
                     }
-                    let last_end = committed.last().map(|w| w.end).unwrap_or(0);
-                    let draft: Vec<&LiveWord> = cur.iter().filter(|w| w.t > last_end).collect();
-                    prev = cur.clone();
-                    on_update(lines(&committed, &draft));
+                    let Some((audio_ms, samples)) = audio_window(path, WINDOW_MS) else { continue };
+                    if audio_ms <= track.audio_ms { continue; }
+                    let started = Instant::now();
+                    let end = s.seg_offset_ms + audio_ms;
+                    let start = end.saturating_sub(samples.len() as u64 / 16);
+                    let words = if rms_db(&samples) < -60.0 {
+                        Vec::new()
+                    } else {
+                        match session.run(&samples, start) {
+                            Ok(words) => words,
+                            Err(e) => {
+                                eprintln!("live transcription: {e:#}");
+                                continue;
+                            }
+                        }
+                    };
+                    if flag.load(Ordering::SeqCst) { return latencies; }
+                    let current = src.lock().unwrap();
+                    if current.paused || current.mic != s.mic { break; }
+                    drop(current);
+                    track.audio_ms = audio_ms;
+                    let now = end + started.elapsed().as_millis() as u64;
+                    latencies.extend(track.update(words, now));
+                    let mut lines = mic.lines("you");
+                    lines.extend(system.lines("call"));
+                    lines.sort_by_key(|l| l.t_ms);
+                    on_update(lines.split_off(lines.len().saturating_sub(60)));
                 }
             }
             let spent = tick.elapsed();
@@ -123,31 +112,73 @@ pub fn spawn(engine: Engine, src: Arc<Mutex<LiveSource>>, on_update: impl Fn(Vec
     LiveHandle { stop, thread: Some(thread) }
 }
 
-fn lines(committed: &[LiveWord], draft: &[&LiveWord]) -> Vec<LiveLine> {
-    let mut out: Vec<LiveLine> = vec![];
-    let mut last: Option<&LiveWord> = None;
-    for w in committed {
-        let new = match last {
-            None => true,
-            Some(l) => l.speaker != w.speaker || w.t.saturating_sub(l.end) > 1500,
-        };
-        if new {
-            out.push(LiveLine { t_ms: w.t, speaker: w.speaker, text: String::new(), draft: String::new() });
+#[derive(Default)]
+struct Track {
+    path: Option<PathBuf>,
+    audio_ms: u64,
+    previous: Vec<RawWord>,
+    committed: Vec<RawWord>,
+}
+
+impl Track {
+    fn update(&mut self, words: Vec<RawWord>, now: u64) -> Vec<u64> {
+        let mut delays = Vec::new();
+        for word in &words {
+            if let Some(last) = self.committed.last() {
+                if word.start_ms <= last.start_ms || word.start_ms + 100 < last.end_ms {
+                    continue;
+                }
+                if word.start_ms - last.start_ms < 300 && norm(&last.text) == norm(&word.text) {
+                    continue;
+                }
+            }
+            if self.previous.iter().any(|p| p.start_ms.abs_diff(word.start_ms) < 300 && norm(&p.text) == norm(&word.text)) {
+                delays.push(now.saturating_sub(word.end_ms));
+                self.committed.push(word.clone());
+            }
         }
-        let line = out.last_mut().unwrap();
-        if !line.text.is_empty() {
-            line.text.push(' ');
-        }
-        line.text.push_str(&w.text);
-        last = Some(w);
+        self.previous = words;
+        delays
     }
-    if let Some(first) = draft.first() {
-        let text = draft.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" ");
-        match out.last_mut() {
-            Some(l) if l.speaker == first.speaker && first.t.saturating_sub(last.map(|w| w.end).unwrap_or(0)) <= 1500 => l.draft = text,
-            _ => out.push(LiveLine { t_ms: first.t, speaker: first.speaker, text: String::new(), draft: text }),
+
+    fn lines(&self, speaker: &'static str) -> Vec<LiveLine> {
+        let mut out: Vec<LiveLine> = Vec::new();
+        let last = self.committed.last();
+        let draft = self.previous.iter().filter(|w| last.is_none_or(|c| w.start_ms > c.start_ms && w.start_ms >= c.end_ms));
+        let mut end = 0;
+        for (word, pending) in self.committed.iter().map(|w| (w, false)).chain(draft.map(|w| (w, true))) {
+            if out.last().is_none_or(|line| word.start_ms > end + 1200 || word.start_ms > line.t_ms + 5000 || line.text.ends_with(['.', '?', '!'])) {
+                out.push(LiveLine { t_ms: word.start_ms, speaker, text: String::new(), draft: String::new() });
+            }
+            let line = out.last_mut().unwrap();
+            let text = if pending { &mut line.draft } else { &mut line.text };
+            if !text.is_empty() { text.push(' '); }
+            text.push_str(&word.text);
+            end = word.end_ms;
         }
+        out
     }
-    let skip = out.len().saturating_sub(60);
-    out.split_off(skip)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn word(text: &str) -> RawWord {
+        RawWord { start_ms: 50, end_ms: 250, text: text.into(), confidence: None }
+    }
+
+    #[test]
+    fn simultaneous_tracks_agree_independently() {
+        let mut mic = Track::default();
+        let mut system = Track::default();
+        assert!(mic.update(vec![word("hello")], 400).is_empty());
+        assert!(system.update(vec![word("checkout")], 400).is_empty());
+        assert_eq!(mic.lines("you")[0].draft, "hello");
+        assert_eq!(system.update(vec![word("checkout")], 1000), [750]);
+        assert_eq!(mic.update(vec![word("Hello.")], 1200), [950]);
+        assert!(mic.update(vec![word("Hello.")], 1600).is_empty());
+        assert_eq!(mic.lines("you")[0].text, "Hello.");
+        assert_eq!(system.lines("call")[0].text, "checkout");
+    }
 }

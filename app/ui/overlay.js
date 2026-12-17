@@ -25,7 +25,7 @@ function renderSide() {
 	const items = timeline();
 	lines.innerHTML = `<div class="stack">${items.length ? items.map(({ line, mark }) => mark
 		? `<div class="mk"><span class="i i-flag"></span><span>Marked ${fmtTime(mark.t_ms)}${mark.label ? ` <span class="sep">·</span> ${esc(mark.label)}` : ""}</span></div>`
-		: `<div class="ln ${line.draft ? `live ${line.speaker === "you" ? "you" : ""}` : ""}"><span class="tm">${fmtTime(line.t_ms)}</span><div><div class="who">${chip(line.speaker)}${line.draft ? `<span class="i i-wave" style="color:${line.speaker === "you" ? "var(--mint)" : "var(--violet)"}"></span>` : ""}</div><div class="tx">${esc(line.text)}${line.draft ? `<span class="caret"></span>` : ""}</div></div></div>`).join("")
+		: `<div class="ln ${line.draft ? `live ${line.speaker === "you" ? "you" : ""}` : ""}"><span class="tm">${fmtTime(line.t_ms)}</span><div><div class="who">${chip(line.speaker)}${line.draft ? `<span class="i i-wave" style="color:${line.speaker === "you" ? "var(--mint)" : "var(--violet)"}"></span>` : ""}</div><div class="tx">${esc(line.text)}${line.draft ? ` <span class="draft">${esc(line.draft)}</span><span class="caret"></span>` : ""}</div></div></div>`).join("")
 		: `<div class="empty">Listening. Lines appear here as people talk.</div>`}</div>`;
 	if (atBottom || pinned) lines.scrollTop = lines.scrollHeight;
 }
@@ -33,7 +33,7 @@ function renderSide() {
 function renderCaption() {
 	const last = live.lines.slice(-2);
 	const tail = (t) => (t.length > 56 ? `…${t.slice(-55)}` : t);
-	root.innerHTML = `<div class="capbar">${last.length ? last.map((l, i) => `${chip(l.speaker)}<span class="ln2 ${i < last.length - 1 ? "old" : ""}">${esc(tail(l.text))}</span>`).join("") : `<span></span><span class="ln2 old">Listening…</span>`}</div>`;
+	root.innerHTML = `<div class="capbar">${last.length ? last.map((l, i) => `${chip(l.speaker)}<span class="ln2 ${i < last.length - 1 ? "old" : ""}">${esc(tail([l.text, l.draft].filter(Boolean).join(" ")))}</span>`).join("") : `<span></span><span class="ln2 old">Listening…</span>`}</div>`;
 }
 
 function shell() {
@@ -52,7 +52,7 @@ function shell() {
 		<div class="ov-lines" id="lines"></div>
 		<div class="ov-foot">
 			<div class="legend"><span class="spk you">You</span><span>= mic</span><span class="gap"></span><span class="spk call">Call</span><span>= system audio</span></div>
-			<div class="note">draft words settle in about 2 s<br>final transcript after stop</div>
+			<div class="note">Dim text is provisional.<br>Final transcript after stop.</div>
 		</div>
 	</div>`;
 	document.getElementById("pin").onclick = (e) => { pinned = !pinned; e.currentTarget.classList.toggle("on", pinned); if (pinned) renderSide(); };

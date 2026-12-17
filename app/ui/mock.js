@@ -187,13 +187,13 @@ if (params.has("live")) {
 }
 export const liveSample = {
 	lines: [
-		{ t_ms: 1361000, speaker: "you", text: "Priya, can you share checkout on staging? I want the agent to see it.", draft: false },
-		{ t_ms: 1368000, speaker: "call", text: "Okay, sharing staging now, narrowed to tablet width.", draft: false },
-		{ t_ms: 1382000, speaker: "call", text: "So on anything under 768 pixels the login button slides under the search field.", draft: false },
-		{ t_ms: 1389000, speaker: "you", text: "Right, I see it. Let me mark that for the agent.", draft: false },
-		{ t_ms: 1395000, speaker: "call", text: "And the coupon field loses focus every time the total refreshes.", draft: false },
-		{ t_ms: 1401000, speaker: "you", text: "Okay, that's two. I'll box the coupon one as well.", draft: false },
-		{ t_ms: 1406000, speaker: "call", text: "Can the agent also check the mobile breakpoints before we", draft: true },
+		{ t_ms: 1361000, speaker: "you", text: "Priya, can you share checkout on staging? I want the agent to see it.", draft: "" },
+		{ t_ms: 1368000, speaker: "call", text: "Okay, sharing staging now, narrowed to tablet width.", draft: "" },
+		{ t_ms: 1382000, speaker: "call", text: "So on anything under 768 pixels the login button slides under the search field.", draft: "" },
+		{ t_ms: 1389000, speaker: "you", text: "Right, I see it. Let me mark that for the agent.", draft: "" },
+		{ t_ms: 1395000, speaker: "call", text: "And the coupon field loses focus every time the total refreshes.", draft: "" },
+		{ t_ms: 1401000, speaker: "you", text: "Okay, that's two. I'll box the coupon one as well.", draft: "" },
+		{ t_ms: 1406000, speaker: "call", text: "Can the agent also check the mobile breakpoints", draft: "before we" },
 	],
 	marks: [{ t_ms: 1392000, label: "login overlap" }],
 };

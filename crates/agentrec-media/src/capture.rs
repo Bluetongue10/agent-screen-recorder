@@ -233,16 +233,17 @@ fn fake_mic_fifo(files: &SegmentFiles) -> PathBuf {
 
 /// Read the last `ms` of a growing 16 kHz s16le raw file.
 pub fn tail_raw(path: &Path, ms: u64) -> Vec<f32> {
+    audio_window(path, ms).map(|(_, samples)| samples).unwrap_or_default()
+}
+
+pub(crate) fn audio_window(path: &Path, ms: u64) -> Option<(u64, Vec<f32>)> {
     use std::io::{Read, Seek, SeekFrom};
-    let Ok(mut f) = std::fs::File::open(path) else { return vec![] };
-    let len = f.metadata().map(|m| m.len()).unwrap_or(0) & !1;
+    let mut f = std::fs::File::open(path).ok()?;
+    let len = f.metadata().ok()?.len() & !1;
     let want = (ms * 32).min(len);
-    if f.seek(SeekFrom::Start(len - want)).is_err() {
-        return vec![];
-    }
+    f.seek(SeekFrom::Start(len - want)).ok()?;
     let mut buf = vec![0u8; want as usize];
-    if f.read_exact(&mut buf).is_err() {
-        return vec![];
-    }
-    buf.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0).collect()
+    f.read_exact(&mut buf).ok()?;
+    let samples = buf.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0).collect();
+    Some((len / 32, samples))
 }
