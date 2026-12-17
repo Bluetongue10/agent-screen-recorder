@@ -1,6 +1,8 @@
 mod actions;
 mod commands;
 mod hotkeys;
+#[cfg(target_os = "macos")]
+mod macos;
 mod media;
 mod state;
 
@@ -8,6 +10,8 @@ use std::sync::{Arc, Mutex};
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 
 fn main() {
+    #[cfg(target_os = "macos")]
+    prepend_homebrew_to_path();
     if hotkeys::send("panel") {
         return;
     }
@@ -42,6 +46,8 @@ fn main() {
             commands::attach_transcript,
             commands::import_media,
             commands::media_base,
+            commands::request_permissions,
+            commands::open_privacy,
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -65,4 +71,15 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("run agentrec");
+}
+
+/// Apps opened from Finder get a minimal PATH, without Homebrew's ffmpeg.
+#[cfg(target_os = "macos")]
+fn prepend_homebrew_to_path() {
+    let path = std::env::var("PATH").unwrap_or_default();
+    let mut dirs: Vec<&str> = ["/opt/homebrew/bin", "/usr/local/bin"].into_iter().filter(|d| !path.split(':').any(|p| p == *d)).collect();
+    if !path.is_empty() {
+        dirs.push(&path);
+    }
+    std::env::set_var("PATH", dirs.join(":"));
 }

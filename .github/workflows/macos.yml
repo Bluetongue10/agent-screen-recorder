@@ -33,7 +33,7 @@ jobs:
 
   macos:
     runs-on: macos-15
-    timeout-minutes: 90
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - name: Install system packages
@@ -50,8 +50,6 @@ jobs:
         run: cargo build --release --workspace
       - name: cargo test
         run: cargo test --release --workspace
-      - name: Smoke test on fixtures
-        run: scripts/ci-macos-smoke.sh
       - name: Bundle the app
         working-directory: app
         run: npx --yes @tauri-apps/cli@2 build --bundles app,dmg
@@ -66,6 +64,26 @@ jobs:
           name: agentrec-macos-arm64
           path: dist/
           if-no-files-found: error
+      - name: Check the bundle
+        run: |
+          app=target/release/bundle/macos/agentrec.app
+          ls -l "$app/Contents/MacOS"
+          test -x "$app/Contents/MacOS/agentrec-sck"
+          /usr/libexec/PlistBuddy -c "Print :NSMicrophoneUsageDescription" "$app/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$app/Contents/Info.plist"
+          codesign -dv "$app" 2>&1 | grep -E "Signature|Identifier"
+          codesign --verify --deep --strict "$app" && echo "codesign verify: ok"
+      - name: Show the helper and its permissions
+        run: |
+          file target/release/agentrec-sck
+          target/release/agentrec-sck info
+      - uses: actions/cache@v4
+        with:
+          path: ~/Library/Application Support/agentrec/models
+          key: parakeet-tdt-0.6b-v3-Q8_0
+      - name: Smoke test on fixtures and a short capture
+        timeout-minutes: 25
+        run: scripts/ci-macos-smoke.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -20,3 +20,7 @@ tauri-plugin-global-shortcut = "2"
 serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+tauri = { version = "2", features = ["protocol-asset", "macos-private-api"] }
+objc2 = "0.6"

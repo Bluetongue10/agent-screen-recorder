@@ -1,6 +1,6 @@
 use crate::state::*;
 use agentrec_core::Mode;
-use agentrec_media::capture::{self, tail_raw, wall_us, Capture, CaptureConfig, FfmpegCapture, SegmentFiles};
+use agentrec_media::capture::{self, tail_raw, wall_us, Backend, Capture, CaptureConfig, FfmpegCapture, SegmentFiles};
 use agentrec_media::ffmpeg::rms_db;
 use agentrec_media::importer::{new_id, now_stamps};
 use agentrec_media::live::{self, LiveSource};
@@ -57,16 +57,26 @@ pub fn show_panel(app: &AppHandle) {
 }
 
 fn screen() -> (u32, u32) {
-    let d = std::env::var("DISPLAY").unwrap_or_else(|_| ":0".into());
-    capture::display_size(&d).unwrap_or((1920, 1080))
+    capture::screen_points()
 }
+
+#[cfg(target_os = "macos")]
+fn float(w: &tauri::WebviewWindow, level: isize) {
+    crate::macos::float_everywhere(w, level);
+}
+
+#[cfg(not(target_os = "macos"))]
+fn float(_: &tauri::WebviewWindow, _: isize) {}
+
+const DRAW_LEVEL: isize = 1000;
+const FLOAT_LEVEL: isize = 1001;
 
 fn ensure_capsule(app: &AppHandle) {
     if win(app, "capsule").is_some() {
         return;
     }
     let (sw, _) = screen();
-    let _ = WebviewWindowBuilder::new(app, "capsule", WebviewUrl::App("capsule.html".into()))
+    let capsule = WebviewWindowBuilder::new(app, "capsule", WebviewUrl::App("capsule.html".into()))
         .title("agentrec capsule")
         .inner_size(760.0, 64.0)
         .min_inner_size(760.0, 64.0)
@@ -75,8 +85,12 @@ fn ensure_capsule(app: &AppHandle) {
         .decorations(false)
         .always_on_top(true)
         .skip_taskbar(true)
+        .visible_on_all_workspaces(true)
         .focused(true)
         .build();
+    if let Ok(w) = capsule {
+        float(&w, FLOAT_LEVEL);
+    }
 }
 
 fn ensure_overlay(app: &AppHandle, layout: &str) {
@@ -89,7 +103,7 @@ fn ensure_overlay(app: &AppHandle, layout: &str) {
     } else {
         ("overlay.html", 360.0, sh as f64 - 140.0, sw as f64 - 376.0, 96.0)
     };
-    let _ = WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App(url.into()))
+    let overlay = WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App(url.into()))
         .title("agentrec transcript")
         .inner_size(w, h)
         .min_inner_size(w, h)
@@ -100,7 +114,11 @@ fn ensure_overlay(app: &AppHandle, layout: &str) {
         .skip_taskbar(true)
         .focusable(false)
         .focused(false)
+        .visible_on_all_workspaces(true)
         .build();
+    if let Ok(w) = overlay {
+        float(&w, FLOAT_LEVEL);
+    }
 }
 
 fn close(app: &AppHandle, label: &str) {
@@ -322,27 +340,50 @@ fn resume(c: &mut Core) -> Result<()> {
     start_segment(rec)
 }
 
+/// X11 freezes the screen and draws on a captured frame, which is burned
+/// into the video. ScreenCaptureKit leaves agentrec out of the video, so the
+/// draw surface is a transparent window over the live display. The canvas is
+/// sized in video pixels, so pointer points map to video pixels on Retina.
 fn open_draw(app: &AppHandle, c: &mut Core) -> Result<()> {
     let rec = c.rec.as_mut().context("no recording")?;
-    rec.freeze_count += 1;
-    let shot = rec.session.work_dir.join(format!("freeze-{:02}.png", rec.freeze_count));
-    let d = &rec.session.cfg;
-    agentrec_media::ffmpeg::run(&[
-        "-f", "x11grab", "-video_size", &format!("{}x{}", d.width, d.height), "-i", &format!("{}+0,0", d.display),
-        "-frames:v", "1", "-update", "1", &shot.to_string_lossy(),
-    ])?;
-    let url = format!("draw.html?shot={}", urlenc(&shot.to_string_lossy()));
-    let w = WebviewWindowBuilder::new(app, "draw", WebviewUrl::App(url.into()))
+    let d = rec.session.cfg.clone();
+    let builder = match d.backend {
+        Backend::X11 => {
+            rec.freeze_count += 1;
+            let shot = rec.session.work_dir.join(format!("freeze-{:02}.png", rec.freeze_count));
+            agentrec_media::ffmpeg::run(&[
+                "-f", "x11grab", "-video_size", &format!("{}x{}", d.width, d.height), "-i", &format!("{}+0,0", d.display),
+                "-frames:v", "1", "-update", "1", &shot.to_string_lossy(),
+            ])?;
+            let url = format!("draw.html?shot={}", urlenc(&shot.to_string_lossy()));
+            WebviewWindowBuilder::new(app, "draw", WebviewUrl::App(url.into()))
+                .inner_size(d.width as f64, d.height as f64)
+                .fullscreen(true)
+        }
+        Backend::ScreenCaptureKit => {
+            let (pw, ph) = screen();
+            let url = format!("draw.html?w={}&h={}", d.width, d.height);
+            let b = WebviewWindowBuilder::new(app, "draw", WebviewUrl::App(url.into()))
+                .inner_size(pw as f64, ph as f64)
+                .visible_on_all_workspaces(true);
+            #[cfg(target_os = "macos")]
+            let b = b.transparent(true).shadow(false);
+            b
+        }
+    };
+    let w = builder
         .title("agentrec draw")
-        .inner_size(d.width as f64, d.height as f64)
         .position(0.0, 0.0)
-        .fullscreen(true)
         .decorations(false)
         .resizable(false)
         .always_on_top(true)
         .skip_taskbar(true)
         .focused(true)
         .build()?;
+    if d.backend == Backend::ScreenCaptureKit {
+        float(&w, DRAW_LEVEL);
+        let _ = w.set_ignore_cursor_events(false);
+    }
     let _ = w.set_focus();
     if let Some(cap) = win(app, "capsule") {
         let _ = cap.set_always_on_top(true);

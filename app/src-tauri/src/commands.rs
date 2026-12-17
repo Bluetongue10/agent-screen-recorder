@@ -31,22 +31,28 @@ pub fn get_state(app: AppHandle) -> AppState {
 #[tauri::command]
 pub fn get_setup(app: AppHandle) -> Value {
     let settings = core(&app).lock().unwrap().settings.clone();
-    let display = std::env::var("DISPLAY").unwrap_or_else(|_| ":0".into());
-    let (w, h) = agentrec_media::capture::display_size(&display).unwrap_or((1920, 1080));
-    let cfg = agentrec_media::capture::CaptureConfig::from_env(true).ok();
+    let cfg = agentrec_media::capture::CaptureConfig::from_env(true);
+    let (name, w, h) = match &cfg {
+        Ok(c) if c.backend == agentrec_media::capture::Backend::X11 => (format!("Display {}", c.display), c.width, c.height),
+        Ok(c) => (c.source_name(), c.width, c.height),
+        Err(_) => ("No display".into(), 0, 0),
+    };
     let free_gb = Command::new("df")
-        .args(["-BG", "--output=avail"])
+        .arg("-Pk")
         .arg(library_dir().parent().unwrap_or(Path::new("/")))
         .output()
         .ok()
-        .and_then(|o| String::from_utf8_lossy(&o.stdout).lines().nth(1).map(|l| l.trim().trim_end_matches('G').parse::<u64>().unwrap_or(0)))
+        .and_then(|o| String::from_utf8_lossy(&o.stdout).lines().nth(1).and_then(|l| l.split_whitespace().nth(3)?.parse::<u64>().ok()))
+        .map(|kb| kb / 1_048_576)
         .unwrap_or(0);
-    let keys = |k: &str| json!(["Ctrl", "Alt", "Shift", k]);
+    let keys = |k: &str| if cfg!(target_os = "macos") { json!(["⌃", "⌥", "⇧", k]) } else { json!(["Ctrl", "Alt", "Shift", k]) };
+    let cfg = cfg.ok();
     json!({
-        "display": { "name": format!("Display {display}"), "width": w, "height": h, "fps": 30 },
+        "display": { "name": name, "width": w, "height": h, "fps": 30 },
         "mic": { "device": cfg.as_ref().map(|c| c.mic_label.clone()).unwrap_or_default() },
         "system": { "device": cfg.as_ref().and_then(|c| c.system.clone()).unwrap_or_default() },
-        "transcriber": { "engine": agentrec_media::transcribe::ENGINE, "model": agentrec_media::transcribe::MODEL_ID, "backend": "cpu" },
+        "transcriber": { "engine": agentrec_media::transcribe::ENGINE, "model": agentrec_media::transcribe::MODEL_ID, "backend": if cfg!(target_os = "macos") { "metal" } else { "cpu" } },
+        "permissions": permissions(),
         "library_dir": library_dir(),
         "free_gb": free_gb,
         "settings": settings,
@@ -153,7 +159,42 @@ pub fn draw_clear(app: AppHandle) -> R<()> {
     actions::draw_clear(&app).map_err(e)
 }
 
+/// What the panel's first-run card needs on macOS. `null` elsewhere.
+fn permissions() -> Value {
+    if !cfg!(target_os = "macos") {
+        return Value::Null;
+    }
+    let ffmpeg = Command::new("ffmpeg").arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+    match agentrec_media::capture::sck::info() {
+        Ok(i) => json!({ "screen": i.screen, "mic": i.mic, "ffmpeg": ffmpeg }),
+        Err(e) => json!({ "screen": false, "mic": "unknown", "ffmpeg": ffmpeg, "error": e.to_string() }),
+    }
+}
+
+#[tauri::command]
+pub fn request_permissions() -> R<Value> {
+    agentrec_media::capture::sck::request().map_err(e)?;
+    Ok(permissions())
+}
+
+#[tauri::command]
+pub fn open_privacy(pane: String) -> R<()> {
+    #[cfg(target_os = "macos")]
+    crate::macos::open_privacy(&pane).map_err(e)?;
+    let _ = pane;
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+pub fn set_clipboard(text: &str) -> R<()> {
+    let mut child = Command::new("pbcopy").stdin(Stdio::piped()).spawn().map_err(|err| format!("pbcopy: {err}"))?;
+    child.stdin.take().unwrap().write_all(text.as_bytes()).map_err(e)?;
+    child.wait().map_err(e)?;
+    Ok(())
+}
+
 /// Both X selections, so `xclip -o` and Ctrl+V both see it.
+#[cfg(not(target_os = "macos"))]
 pub fn set_clipboard(text: &str) -> R<()> {
     for sel in ["clipboard", "primary"] {
         let mut child = Command::new("xclip")
@@ -204,7 +245,8 @@ pub fn copy_text(app: AppHandle, text: String) -> R<()> {
 
 #[tauri::command]
 pub fn reveal(path: String) -> R<()> {
-    Command::new("xdg-open").arg(&path).spawn().map_err(e)?;
+    let mut open = if cfg!(target_os = "macos") { Command::new("open") } else { Command::new("xdg-open") };
+    open.arg(&path).spawn().map_err(e)?;
     Ok(())
 }
 

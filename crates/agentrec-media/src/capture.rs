@@ -1,18 +1,55 @@
-//! TEMPORARY (first build): capture through an ffmpeg subprocess using x11grab
-//! and PulseAudio. Native PipeWire capture replaces this in PLAN.md's M5.
+//! Capture through an ffmpeg subprocess. On Linux ffmpeg grabs X11 and
+//! PulseAudio itself (TEMPORARY until PipeWire capture, PLAN.md M5). On macOS
+//! the `agentrec-sck` helper feeds ScreenCaptureKit video, system audio and the
+//! microphone to ffmpeg through FIFOs. Both write the same segment files.
 
+use agentrec_core::Overlay;
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Backend {
+    #[default]
+    X11,
+    ScreenCaptureKit,
+}
+
+impl Backend {
+    pub fn label(self) -> &'static str {
+        match self {
+            Backend::X11 => "ffmpeg x11grab + pulse (temporary)",
+            Backend::ScreenCaptureKit => "screencapturekit + ffmpeg",
+        }
+    }
+
+    /// ScreenCaptureKit leaves every agentrec window out of the video.
+    pub fn overlay(self) -> Overlay {
+        match self {
+            Backend::X11 => Overlay::Burned,
+            Backend::ScreenCaptureKit => Overlay::Excluded,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CaptureConfig {
+    #[serde(default)]
+    pub backend: Backend,
+    /// The X display, or the macOS display ID.
     pub display: String,
+    #[serde(default)]
+    pub display_name: Option<String>,
+    /// Video size in pixels.
     pub width: u32,
     pub height: u32,
+    /// Display size in pixels before scaling, when it differs from the video.
+    #[serde(default)]
+    pub source_px: Option<[u32; 2]>,
     pub fps: u32,
     /// PulseAudio source for the mic.
     pub mic: String,
@@ -26,23 +63,172 @@ pub struct CaptureConfig {
     pub system: Option<String>,
 }
 
+fn fake_mic_from_env() -> Result<Option<PathBuf>> {
+    match std::env::var_os("AGENTREC_FAKE_MIC") {
+        Some(p) => Ok(Some(std::fs::canonicalize(&p).with_context(|| format!("AGENTREC_FAKE_MIC {:?}", p))?)),
+        None => Ok(None),
+    }
+}
+
+fn fake_mic_label(p: &Path) -> String {
+    format!("file:{}", p.file_name().unwrap_or_default().to_string_lossy())
+}
+
 impl CaptureConfig {
+    pub fn source_size(&self) -> (u32, u32) {
+        self.source_px.map(|[w, h]| (w, h)).unwrap_or((self.width, self.height))
+    }
+
+    pub fn source_name(&self) -> String {
+        self.display_name.clone().unwrap_or_else(|| self.display.clone())
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn from_env(system_audio: bool) -> Result<Self> {
+        let fake_mic = fake_mic_from_env()?;
+        let info = sck::info()?;
+        anyhow::ensure!(info.screen, "{}", sck::SCREEN_PERMISSION);
+        let d = info.chosen_display().context("no display found")?;
+        let (width, height) = video_size(d.pixel_width, d.pixel_height, MAX_LONG_EDGE);
+        let mic_label = match &fake_mic {
+            Some(p) => fake_mic_label(p),
+            None if info.mic_name.is_empty() => "default microphone".into(),
+            None => info.mic_name.clone(),
+        };
+        Ok(CaptureConfig {
+            backend: Backend::ScreenCaptureKit,
+            display: d.id.to_string(),
+            display_name: Some(d.name.clone()),
+            width,
+            height,
+            source_px: Some([d.pixel_width, d.pixel_height]),
+            fps: 30,
+            mic: String::new(),
+            mic_label,
+            fake_mic,
+            system: system_audio.then(|| "ScreenCaptureKit system audio".into()),
+        })
+    }
+
+    #[cfg(not(target_os = "macos"))]
     pub fn from_env(system_audio: bool) -> Result<Self> {
         let display = std::env::var("DISPLAY").unwrap_or_else(|_| ":0".into());
         let (width, height) = display_size(&display).unwrap_or((1920, 1080));
-        let fake_mic = match std::env::var_os("AGENTREC_FAKE_MIC") {
-            Some(p) => Some(std::fs::canonicalize(&p).with_context(|| format!("AGENTREC_FAKE_MIC {:?}", p))?),
-            None => None,
-        };
+        let fake_mic = fake_mic_from_env()?;
         let (mic, mic_label) = match &fake_mic {
-            Some(p) => (String::new(), format!("file:{}", p.file_name().unwrap_or_default().to_string_lossy())),
+            Some(p) => (String::new(), fake_mic_label(p)),
             None => {
                 let src = pactl_default("Default Source").unwrap_or_else(|| "default".into());
                 (src.clone(), src)
             }
         };
         let system = system_audio.then(|| format!("{}.monitor", pactl_default("Default Sink").unwrap_or_else(|| "@DEFAULT_SINK@".into())));
-        Ok(CaptureConfig { display, width, height, fps: 30, mic, mic_label, fake_mic, system })
+        Ok(CaptureConfig {
+            backend: Backend::X11,
+            display,
+            display_name: None,
+            width,
+            height,
+            source_px: None,
+            fps: 30,
+            mic,
+            mic_label,
+            fake_mic,
+            system,
+        })
+    }
+}
+
+/// The default long edge of the video, so frames match what agents see unscaled.
+pub const MAX_LONG_EDGE: u32 = 1920;
+
+/// Scale a display's pixel size down to `max_long` on the long edge, keeping
+/// the aspect ratio and even dimensions for H.264.
+pub fn video_size(pw: u32, ph: u32, max_long: u32) -> (u32, u32) {
+    let scale = (max_long as f64 / pw.max(ph) as f64).min(1.0);
+    let even = |v: u32| ((v as f64 * scale).round() as u32).max(2) & !1;
+    (even(pw), even(ph))
+}
+
+/// The size of the recorded display in window coordinates: X11 pixels, macOS points.
+pub fn screen_points() -> (u32, u32) {
+    #[cfg(target_os = "macos")]
+    {
+        sck::info().ok().and_then(|i| i.chosen_display().map(|d| (d.width, d.height))).unwrap_or((1440, 900))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let d = std::env::var("DISPLAY").unwrap_or_else(|_| ":0".into());
+        display_size(&d).unwrap_or((1920, 1080))
+    }
+}
+
+/// The `agentrec-sck` helper: ScreenCaptureKit and microphone access on macOS.
+pub mod sck {
+    use anyhow::{Context, Result};
+    use serde::Deserialize;
+    use std::path::PathBuf;
+    use std::process::Command;
+
+    pub const SCREEN_PERMISSION: &str = "Screen Recording permission is off for agentrec. Turn it on in System Settings > Privacy & Security > Screen Recording, then restart agentrec.";
+
+    #[derive(Debug, Clone, Deserialize)]
+    pub struct Display {
+        pub id: u32,
+        pub main: bool,
+        pub name: String,
+        pub width: u32,
+        pub height: u32,
+        pub pixel_width: u32,
+        pub pixel_height: u32,
+    }
+
+    #[derive(Debug, Clone, Deserialize)]
+    pub struct Info {
+        pub screen: bool,
+        /// `granted`, `denied`, `restricted` or `not_determined`.
+        pub mic: String,
+        pub mic_name: String,
+        pub displays: Vec<Display>,
+    }
+
+    impl Info {
+        /// `AGENTREC_DISPLAY` picks a display by ID; otherwise the main display.
+        pub fn chosen_display(&self) -> Option<&Display> {
+            let wanted = std::env::var("AGENTREC_DISPLAY").ok().and_then(|v| v.parse::<u32>().ok());
+            match wanted {
+                Some(id) => self.displays.iter().find(|d| d.id == id),
+                None => self.displays.iter().find(|d| d.main).or(self.displays.first()),
+            }
+        }
+    }
+
+    /// `AGENTREC_SCK`, else next to the running binary (inside the .app or in
+    /// target/release), else on PATH.
+    pub fn helper() -> PathBuf {
+        if let Some(p) = std::env::var_os("AGENTREC_SCK") {
+            return p.into();
+        }
+        std::env::current_exe()
+            .ok()
+            .and_then(|e| e.parent().map(|d| d.join("agentrec-sck")))
+            .filter(|p| p.exists())
+            .unwrap_or_else(|| "agentrec-sck".into())
+    }
+
+    fn run(cmd: &str) -> Result<Info> {
+        let out = Command::new(helper()).arg(cmd).output().with_context(|| format!("run {}", helper().display()))?;
+        anyhow::ensure!(out.status.success(), "agentrec-sck {cmd}: {}", String::from_utf8_lossy(&out.stderr).trim());
+        serde_json::from_slice(&out.stdout).context("parse agentrec-sck output")
+    }
+
+    pub fn info() -> Result<Info> {
+        run("info")
+    }
+
+    /// Show the system prompts for Screen Recording and the microphone.
+    pub fn request() -> Result<Info> {
+        run("request")
     }
 }
 
@@ -93,48 +279,79 @@ pub trait Capture: Send {
 pub struct FfmpegCapture {
     pub cfg: CaptureConfig,
     child: Option<Child>,
+    helper: Option<(Child, ChildStdin)>,
     fake_mic_player: Option<(Child, Instant)>,
     fake_mic_played_ms: u64,
     log: PathBuf,
 }
 
+/// The FIFOs `agentrec-sck` writes and ffmpeg reads for one segment.
+fn sck_fifo(f: &SegmentFiles, track: &str) -> PathBuf {
+    f.video.with_extension(format!("{track}.fifo"))
+}
+
 impl FfmpegCapture {
     pub fn new(cfg: CaptureConfig, log: PathBuf) -> Self {
-        FfmpegCapture { cfg, child: None, fake_mic_player: None, fake_mic_played_ms: 0, log }
+        FfmpegCapture { cfg, child: None, helper: None, fake_mic_player: None, fake_mic_played_ms: 0, log }
     }
 
-    fn args(&self, f: &SegmentFiles) -> Vec<String> {
+    /// `t0_us` is the wall-clock µs where the helper's first frame and sample sit.
+    fn args(&self, f: &SegmentFiles, t0_us: u64) -> Vec<String> {
         let c = &self.cfg;
         let mut a: Vec<String> = vec!["-hide_banner".into(), "-loglevel".into(), "warning".into(), "-y".into()];
         let s = |v: &str| v.to_string();
-        a.extend([
-            s("-thread_queue_size"), s("1024"), s("-f"), s("x11grab"), s("-framerate"), c.fps.to_string(),
-            s("-video_size"), format!("{}x{}", c.width, c.height), s("-draw_mouse"), s("1"),
-            s("-i"), format!("{}+0,0", c.display),
-        ]);
+        let sck = c.backend == Backend::ScreenCaptureKit;
+        let itsoffset = format!("{}.{:06}", t0_us / 1_000_000, t0_us % 1_000_000);
+        let sck_pcm = |fifo: PathBuf| {
+            vec![s("-f"), s("s16le"), s("-sample_rate"), s("48000"), s("-ch_layout"), s("mono"), s("-itsoffset"), itsoffset.clone(),
+                s("-i"), fifo.to_string_lossy().into_owned()]
+        };
+        if sck {
+            a.extend([
+                s("-thread_queue_size"), s("1024"), s("-f"), s("rawvideo"), s("-pix_fmt"), s("nv12"),
+                s("-video_size"), format!("{}x{}", c.width, c.height), s("-framerate"), c.fps.to_string(),
+                s("-itsoffset"), itsoffset.clone(), s("-i"), sck_fifo(f, "video").to_string_lossy().into_owned(),
+            ]);
+        } else {
+            a.extend([
+                s("-thread_queue_size"), s("1024"), s("-f"), s("x11grab"), s("-framerate"), c.fps.to_string(),
+                s("-video_size"), format!("{}x{}", c.width, c.height), s("-draw_mouse"), s("1"),
+                s("-i"), format!("{}+0,0", c.display),
+            ]);
+        }
         let mic_input = match &c.fake_mic {
             Some(_) => vec![s("-f"), s("s16le"), s("-sample_rate"), s("48000"), s("-ch_layout"), s("mono"), s("-use_wallclock_as_timestamps"), s("1"),
                 s("-i"), fake_mic_fifo(f).to_string_lossy().into_owned()],
+            None if sck => sck_pcm(sck_fifo(f, "mic")),
             None => vec![s("-f"), s("pulse"), s("-use_wallclock_as_timestamps"), s("1"), s("-fragment_size"), s("1920"),
                 s("-sample_rate"), s("48000"), s("-channels"), s("1"), s("-i"), c.mic.clone()],
         };
         a.extend([s("-thread_queue_size"), s("1024")]);
         a.extend(mic_input);
         if let Some(src) = &c.system {
-            a.extend([
-                s("-thread_queue_size"), s("1024"), s("-f"), s("pulse"), s("-use_wallclock_as_timestamps"), s("1"),
-                s("-fragment_size"), s("1920"), s("-sample_rate"), s("48000"), s("-channels"), s("1"), s("-i"), src.clone(),
-            ]);
+            a.extend([s("-thread_queue_size"), s("1024")]);
+            if sck {
+                a.extend(sck_pcm(sck_fifo(f, "system")));
+            } else {
+                a.extend([
+                    s("-f"), s("pulse"), s("-use_wallclock_as_timestamps"), s("1"),
+                    s("-fragment_size"), s("1920"), s("-sample_rate"), s("48000"), s("-channels"), s("1"), s("-i"), src.clone(),
+                ]);
+            }
         }
         a.extend([s("-copyts"), s("-map"), s("0:v"), s("-map"), s("1:a")]);
         if c.system.is_some() {
             a.extend([s("-map"), s("2:a")]);
         }
-        a.extend([
-            s("-c:v"), s("libx264"), s("-preset"), s("ultrafast"), s("-tune"), s("zerolatency"), s("-crf"), s("23"),
-            s("-pix_fmt"), s("yuv420p"), s("-g"), s("60"), s("-c:a"), s("pcm_s16le"),
-            f.video.to_string_lossy().into_owned(),
-        ]);
+        if sck {
+            a.extend([
+                s("-c:v"), s("h264_videotoolbox"), s("-realtime"), s("1"), s("-allow_sw"), s("1"), s("-b:v"), s("12M"),
+                s("-colorspace"), s("bt709"), s("-color_primaries"), s("bt709"), s("-color_trc"), s("bt709"), s("-color_range"), s("tv"),
+            ]);
+        } else {
+            a.extend([s("-c:v"), s("libx264"), s("-preset"), s("ultrafast"), s("-tune"), s("zerolatency"), s("-crf"), s("23"), s("-pix_fmt"), s("yuv420p")]);
+        }
+        a.extend([s("-g"), s("60"), s("-c:a"), s("pcm_s16le"), f.video.to_string_lossy().into_owned()]);
         let raw = |input: &str, out: &Path| {
             vec![
                 s("-map"), input.to_string(), s("-af"), s("asetpts=STARTPTS+N/SR/TB"), s("-ac"), s("1"), s("-ar"), s("16000"), s("-f"), s("s16le"),
@@ -173,20 +390,49 @@ impl Capture for FfmpegCapture {
                 .context("start the AGENTREC_FAKE_MIC player")?;
             self.fake_mic_player = Some((player, Instant::now()));
         }
+        let t0 = wall_us();
+        let sck_tracks: Vec<(&str, PathBuf)> = match self.cfg.backend {
+            Backend::X11 => vec![],
+            Backend::ScreenCaptureKit => {
+                let mut t = vec![("video", sck_fifo(files, "video"))];
+                if self.cfg.fake_mic.is_none() {
+                    t.push(("mic", sck_fifo(files, "mic")));
+                }
+                if self.cfg.system.is_some() {
+                    t.push(("system", sck_fifo(files, "system")));
+                }
+                t
+            }
+        };
+        for (_, fifo) in &sck_tracks {
+            let _ = std::fs::remove_file(fifo);
+            let st = Command::new("mkfifo").arg(fifo).status().context("mkfifo")?;
+            anyhow::ensure!(st.success(), "mkfifo {}", fifo.display());
+        }
         let log = std::fs::OpenOptions::new().create(true).append(true).open(&self.log)?;
         let child = Command::new("ffmpeg")
-            .args(self.args(files))
+            .args(self.args(files, t0))
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
-            .stderr(log)
+            .stderr(log.try_clone()?)
             .spawn()
             .context("start ffmpeg")?;
         self.child = Some(child);
+        if !sck_tracks.is_empty() {
+            if let Err(e) = self.start_helper(&sck_tracks, t0, log) {
+                if let Some(mut c) = self.child.take() {
+                    let _ = c.kill();
+                    let _ = c.wait();
+                }
+                return Err(e);
+            }
+        }
         Ok(())
     }
 
     fn stop_segment(&mut self) -> Result<()> {
-        let result = self.stop_ffmpeg();
+        let helper = self.stop_helper();
+        let result = self.stop_ffmpeg().and(helper);
         if let Some((mut p, started)) = self.fake_mic_player.take() {
             let _ = p.kill();
             let _ = p.wait();
@@ -197,6 +443,61 @@ impl Capture for FfmpegCapture {
 }
 
 impl FfmpegCapture {
+    fn start_helper(&mut self, tracks: &[(&str, PathBuf)], t0: u64, log: std::fs::File) -> Result<()> {
+        let c = &self.cfg;
+        let mut cmd = Command::new(sck::helper());
+        cmd.args(["capture", "--display", &c.display, "--width", &c.width.to_string(), "--height", &c.height.to_string()])
+            .args(["--fps", &c.fps.to_string(), "--start-us", &t0.to_string(), "--exclude-pid", &std::process::id().to_string()]);
+        for (track, fifo) in tracks {
+            cmd.arg(format!("--{track}")).arg(fifo);
+        }
+        let mut child = cmd
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(log)
+            .spawn()
+            .with_context(|| format!("start {}", sck::helper().display()))?;
+        let stdin = child.stdin.take().context("helper stdin")?;
+        let stdout = child.stdout.take().context("helper stdout")?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut line = String::new();
+            let _ = BufReader::new(stdout).read_line(&mut line);
+            let _ = tx.send(line);
+        });
+        // The first run may wait on the system's microphone prompt.
+        let ready = rx.recv_timeout(Duration::from_secs(60)).unwrap_or_default();
+        if ready.trim() != "ready" {
+            let _ = child.kill();
+            let _ = child.wait();
+            let log = std::fs::read_to_string(&self.log).unwrap_or_default();
+            let why = log.lines().rev().find(|l| l.starts_with("agentrec-sck:")).unwrap_or("agentrec-sck did not start");
+            bail!("{}", why.trim_start_matches("agentrec-sck: "));
+        }
+        self.helper = Some((child, stdin));
+        Ok(())
+    }
+
+    /// Closing stdin tells the helper to pad every track to now and exit, so
+    /// ffmpeg sees end of file on each FIFO and finishes on its own.
+    fn stop_helper(&mut self) -> Result<()> {
+        let Some((mut child, stdin)) = self.helper.take() else { return Ok(()) };
+        drop(stdin);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(status) = child.try_wait()? {
+                anyhow::ensure!(status.success(), "agentrec-sck exited with {status}; see {}", self.log.display());
+                return Ok(());
+            }
+            if Instant::now() > deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                bail!("agentrec-sck did not stop; see {}", self.log.display());
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
     fn stop_ffmpeg(&mut self) -> Result<()> {
         let Some(mut child) = self.child.take() else { return Ok(()) };
         if let Some(stdin) = child.stdin.as_mut() {
@@ -246,4 +547,68 @@ pub(crate) fn audio_window(path: &Path, ms: u64) -> Option<(u64, Vec<f32>)> {
     f.read_exact(&mut buf).ok()?;
     let samples = buf.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0).collect();
     Some((len / 32, samples))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cfg(backend: Backend, system: bool) -> CaptureConfig {
+        CaptureConfig {
+            backend,
+            display: if backend == Backend::X11 { ":12".into() } else { "1".into() },
+            display_name: None,
+            width: 1920,
+            height: 1200,
+            source_px: None,
+            fps: 30,
+            mic: "default".into(),
+            mic_label: "default".into(),
+            fake_mic: None,
+            system: system.then(|| "speakers.monitor".into()),
+        }
+    }
+
+    #[test]
+    fn retina_displays_scale_to_a_1920_long_edge() {
+        assert_eq!(video_size(2880, 1800, 1920), (1920, 1200));
+        assert_eq!(video_size(3024, 1964, 1920), (1920, 1246));
+        assert_eq!(video_size(1920, 1080, 1920), (1920, 1080));
+        assert_eq!(video_size(1366, 768, 1920), (1366, 768));
+    }
+
+    #[test]
+    fn x11_ffmpeg_arguments_are_unchanged() {
+        let f = SegmentFiles::in_dir(Path::new("/w"), 1, true);
+        let got = FfmpegCapture::new(cfg(Backend::X11, true), "/w/log".into()).args(&f, 0).join(" ");
+        assert_eq!(
+            got,
+            "-hide_banner -loglevel warning -y -thread_queue_size 1024 -f x11grab -framerate 30 -video_size 1920x1200 -draw_mouse 1 -i :12+0,0 \
+-thread_queue_size 1024 -f pulse -use_wallclock_as_timestamps 1 -fragment_size 1920 -sample_rate 48000 -channels 1 -i default \
+-thread_queue_size 1024 -f pulse -use_wallclock_as_timestamps 1 -fragment_size 1920 -sample_rate 48000 -channels 1 -i speakers.monitor \
+-copyts -map 0:v -map 1:a -map 2:a -c:v libx264 -preset ultrafast -tune zerolatency -crf 23 -pix_fmt yuv420p -g 60 -c:a pcm_s16le /w/seg-001.mkv \
+-map 1:a -af asetpts=STARTPTS+N/SR/TB -ac 1 -ar 16000 -f s16le -flush_packets 1 /w/live-mic-001.raw \
+-map 2:a -af asetpts=STARTPTS+N/SR/TB -ac 1 -ar 16000 -f s16le -flush_packets 1 /w/live-system-001.raw"
+        );
+    }
+
+    #[test]
+    fn screencapturekit_tracks_start_at_the_helper_start_time() {
+        let f = SegmentFiles::in_dir(Path::new("/w"), 2, true);
+        let a = FfmpegCapture::new(cfg(Backend::ScreenCaptureKit, true), "/w/log".into()).args(&f, 1_765_000_000_123_456);
+        let inputs: Vec<&str> = a.windows(2).filter(|w| w[0] == "-i").map(|w| w[1].as_str()).collect();
+        assert_eq!(inputs, ["/w/seg-002.video.fifo", "/w/seg-002.mic.fifo", "/w/seg-002.system.fifo"]);
+        assert_eq!(a.iter().filter(|v| *v == "1765000000.123456").count(), 3);
+        assert!(a.windows(2).any(|w| w[0] == "-c:v" && w[1] == "h264_videotoolbox"));
+        assert!(a.ends_with(&["/w/live-system-002.raw".to_string()]));
+    }
+
+    #[test]
+    fn sessions_saved_before_backends_load_as_x11() {
+        let old = r#"{"display":":12","width":1920,"height":1200,"fps":30,"mic":"m","mic_label":"m","system":null}"#;
+        let c: CaptureConfig = serde_json::from_str(old).unwrap();
+        assert_eq!(c.backend, Backend::X11);
+        assert_eq!(c.backend.overlay(), Overlay::Burned);
+        assert_eq!(c.source_size(), (1920, 1200));
+    }
 }

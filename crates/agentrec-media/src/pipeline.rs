@@ -261,21 +261,26 @@ pub fn contact_sheet(bundle: &Path, frames: &[Frame], out_png: &Path) -> Result<
     }
     let tmp = bundle.join(".sheet");
     std::fs::create_dir_all(&tmp)?;
-    let font = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf";
+    let font = ["/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf", "/System/Library/Fonts/Menlo.ttc"]
+        .into_iter()
+        .find(|f| Path::new(f).exists());
     for (i, f) in frames.iter().enumerate() {
         let label = format!("{}  {}  {}", f.id, fmt_mss(f.t), format!("{:?}", f.reason).to_lowercase());
         let label_file = tmp.join(format!("t{:02}.txt", i + 1));
         std::fs::write(&label_file, &label)?;
-        let draw = if Path::new(font).exists() {
-            format!(",drawbox=x=0:y=ih-34:w=iw:h=34:color=0x0E1012@0.85:t=fill,drawtext=fontfile={font}:textfile={}:fontcolor=0x52EEBF:fontsize=18:x=12:y=h-26", label_file.display())
-        } else {
-            String::new()
+        let draw = match font {
+            Some(font) => format!(",drawbox=x=0:y=ih-34:w=iw:h=34:color=0x0E1012@0.85:t=fill,drawtext=fontfile={font}:textfile={}:fontcolor=0x52EEBF:fontsize=18:x=12:y=h-26", label_file.display()),
+            None => String::new(),
         };
-        ffmpeg::run(&[
-            "-i", &bundle.join(&f.file).to_string_lossy(),
-            "-vf", &format!("scale=480:-2{draw}"),
-            &tmp.join(format!("t{:02}.png", i + 1)).to_string_lossy(),
-        ])?;
+        let src = bundle.join(&f.file).to_string_lossy().into_owned();
+        let dst = tmp.join(format!("t{:02}.png", i + 1)).to_string_lossy().into_owned();
+        let labelled = ffmpeg::run(&["-i", &src, "-vf", &format!("scale=480:-2{draw}"), &dst]);
+        // Some ffmpeg builds (Homebrew's among them, at times) ship without drawtext.
+        if labelled.is_err() && !draw.is_empty() {
+            ffmpeg::run(&["-i", &src, "-vf", "scale=480:-2", &dst])?;
+        } else {
+            labelled?;
+        }
     }
     let cols = frames.len().min(4);
     let rows = frames.len().div_ceil(cols);
@@ -297,6 +302,17 @@ pub fn fmt_mss(ms: u64) -> String {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub fn os_name() -> String {
+    std::process::Command::new("sw_vers")
+        .arg("-productVersion")
+        .output()
+        .ok()
+        .map(|o| format!("macOS {}", String::from_utf8_lossy(&o.stdout).trim()))
+        .unwrap_or_else(|| "macOS".into())
+}
+
+#[cfg(not(target_os = "macos"))]
 pub fn os_name() -> String {
     std::fs::read_to_string("/etc/os-release")
         .ok()
@@ -422,9 +438,9 @@ pub fn process(
         created_at: s.created_at.clone(),
         duration_ms: tl.duration_ms(),
         mode: s.mode,
-        recorder: Recorder { version: env!("CARGO_PKG_VERSION").into(), os: os_name(), capture: "ffmpeg x11grab + pulse (temporary)".into(), extra: Default::default() },
-        video: Video { file: "video.mp4".into(), width: s.cfg.width, height: s.cfg.height, fps: s.cfg.fps, overlay: Overlay::Burned, subtitles: None, extra: Default::default() },
-        source: Some(Source { kind: SourceKind::Display, name: s.cfg.display.clone(), width_px: s.cfg.width, height_px: s.cfg.height }),
+        recorder: Recorder { version: env!("CARGO_PKG_VERSION").into(), os: os_name(), capture: s.cfg.backend.label().into(), extra: Default::default() },
+        video: Video { file: "video.mp4".into(), width: s.cfg.width, height: s.cfg.height, fps: s.cfg.fps, overlay: s.cfg.backend.overlay(), subtitles: None, extra: Default::default() },
+        source: Some(Source { kind: SourceKind::Display, name: s.cfg.source_name(), width_px: s.cfg.source_size().0, height_px: s.cfg.source_size().1 }),
         audio: Audio { tracks: audio_tracks },
         transcript: TranscriptRef { file: "transcript.json".into(), language: "en".into(), granularity: Granularity::Word },
         captions: None,
@@ -439,8 +455,16 @@ pub fn process(
     let video_in = dir.join("video.nosubs.mp4");
     step!(4, (|| {
         std::fs::create_dir_all(dir.join("frames"))?;
-        for f in &m.frames {
-            ffmpeg::extract_frame(&video_in, f.t, &dir.join(&f.file))?;
+        let ink_in_video = m.video.overlay == Overlay::Burned;
+        for f in m.frames.iter_mut() {
+            if ink_in_video {
+                ffmpeg::extract_frame(&video_in, f.t, &dir.join(&f.file))?;
+            } else {
+                let clean = f.file.replace(".png", ".clean.png");
+                ffmpeg::extract_frame(&video_in, f.t, &dir.join(&clean))?;
+                ink::render_frame(&dir.join(&clean), &dir.join(&f.file), &m.annotations, f.t)?;
+                f.clean_file = Some(clean);
+            }
         }
         contact_sheet(&dir, &m.frames, &dir.join("contact-sheet.png"))?;
         m.contact_sheet = (!m.frames.is_empty()).then(|| "contact-sheet.png".into());

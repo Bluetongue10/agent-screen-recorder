@@ -96,10 +96,34 @@ function shortcutBar() {
 	const pairs = list.map((s) => `<span class="pair">${kbds(shared ? s.keys.slice(-1) : s.keys)}${esc(s.label)}</span>`).join("");
 	return `<div class="shortcuts"><span class="label" style="color:var(--ink-3)">Shortcuts</span>
 		${shared && chord.length ? `<span class="chord">${kbds(chord)}<span class="plus">+</span></span>` : ""}${pairs}
-		<span class="grow" style="flex:1"></span><span class="faint mono" style="font-size:10.5px;white-space:nowrap">Linux · ⌥⇧ on macOS</span></div>`;
+		<span class="grow" style="flex:1"></span></div>`;
+}
+
+/** macOS first run: what is missing before a recording can start, and where to turn it on. */
+function missingAccess() {
+	const p = setup?.permissions;
+	if (!p) return [];
+	const out = [];
+	if (!p.ffmpeg) out.push({ name: "ffmpeg", how: "Install it with Homebrew: brew install ffmpeg. Then click Check again." });
+	if (!p.screen) out.push({ name: "Screen Recording", how: "Turn on agentrec in Screen Recording, then quit and reopen agentrec.", pane: "screen" });
+	if (p.mic !== "granted") out.push({ name: "Microphone", how: "Turn on agentrec in Microphone.", pane: "mic" });
+	return out;
+}
+
+function renderAccess(missing) {
+	const rows = missing.map((m) => `<li><b>${esc(m.name)}.</b> ${esc(m.how)}${m.pane ? ` <button class="rbtn" data-privacy="${m.pane}">Open ${esc(m.name)} settings</button>` : ""}</li>`).join("");
+	main.innerHTML = `<div class="centred">
+		<div class="retro">
+			<div class="titlebar"><span>agentrec · first run</span><span class="grow"></span><span class="ctl"><i></i></span></div>
+			<div class="body">${WARN}<div><div class="bt">agentrec needs access before it can record</div><ul class="access">${rows}</ul><div class="rnote">Recording and transcription stay on this Mac.</div></div></div>
+			<div class="actions"><button class="rbtn" data-act="check-access">Check again</button><button class="rbtn def" data-act="request-access">Allow access</button></div>
+		</div>
+	</div>`;
 }
 
 function renderIdle() {
+	const missing = missingAccess();
+	if (missing.length) return renderAccess(missing);
 	const s = setup.settings;
 	const meeting = s.mode === "meeting";
 	const d = setup.display;
@@ -288,8 +312,16 @@ document.addEventListener("click", async (e) => {
 		else w.close();
 		return;
 	}
+	const privacy = t.closest("[data-privacy]");
+	if (privacy) return call("open_privacy", { pane: privacy.dataset.privacy });
 	const act = t.closest("[data-act]")?.dataset.act;
 	if (!act || t.closest("#modal")) return;
+	if (act === "request-access" || act === "check-access") {
+		if (act === "request-access") await call("request_permissions");
+		setup = await invoke("get_setup");
+		shown = null;
+		return render();
+	}
 	if (act === "import") importDialog();
 	else if (act === "start") call("start_recording");
 	else if (act === "stop") call("stop_recording");

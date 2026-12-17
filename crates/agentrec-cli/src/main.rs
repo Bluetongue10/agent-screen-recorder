@@ -36,6 +36,20 @@ enum Command {
     },
     /// Run processing again on a kept capture (`~/Recordings/agentrec/.work/<id>`).
     Process { work_dir: PathBuf },
+    /// Record the display for a fixed time without the app, then process it into a bundle.
+    Record {
+        #[arg(long, default_value_t = 8)]
+        seconds: u64,
+        /// Also record system audio, as Meeting mode does.
+        #[arg(long)]
+        meeting: bool,
+        /// Add a box and a mark halfway through, to exercise frame rendering.
+        #[arg(long)]
+        demo_annotations: bool,
+        /// Stop after capture and print the work folder instead of processing.
+        #[arg(long)]
+        capture_only: bool,
+    },
     /// Start or stop recording in the running app (same as Ctrl+Alt+Shift+Space).
     Toggle,
     /// Toggle draw mode in the running app.
@@ -62,6 +76,7 @@ fn main() -> ExitCode {
         Command::Validate { bundle } => cmd_validate(&bundle),
         Command::Schema { kind } => cmd_schema(kind),
         Command::Attach { bundle, file } => cmd_attach(&bundle, &file),
+        Command::Record { seconds, meeting, demo_annotations, capture_only } => cmd_record(seconds, meeting, demo_annotations, capture_only),
         Command::Import { video, transcript, title, out } => cmd_import(&video, &transcript, title.as_deref(), out.as_deref()),
         Command::Process { work_dir } => cmd_process(&work_dir),
         Command::Toggle => cmd_control("toggle"),
@@ -165,6 +180,60 @@ fn cmd_process(work_dir: &Path) -> anyhow::Result<ExitCode> {
     }
 }
 
+fn cmd_record(seconds: u64, meeting: bool, demo_annotations: bool, capture_only: bool) -> anyhow::Result<ExitCode> {
+    use agentrec_core::Mode;
+    use agentrec_media::capture::{wall_us, Capture, CaptureConfig, FfmpegCapture, SegmentFiles};
+    use agentrec_media::session::{RecordingSession, SegmentRecord, WallAnnotation};
+    use agentrec_media::{ffmpeg, importer, pipeline};
+    use std::time::Duration;
+
+    let cfg = CaptureConfig::from_env(meeting)?;
+    let id = importer::new_id();
+    let (created_at, local_stamp) = importer::now_stamps();
+    let work_dir = pipeline::library_dir().join(".work").join(&id);
+    std::fs::create_dir_all(&work_dir)?;
+    let mode = if meeting { Mode::Meeting } else { Mode::Walkthrough };
+    let title = format!("{} from the CLI", if meeting { "Meeting" } else { "Walkthrough" });
+    let mut session = RecordingSession { id, title, mode, created_at, local_stamp, cfg: cfg.clone(), work_dir: work_dir.clone(), segments: vec![], annotations: vec![] };
+    let mut capture = FfmpegCapture::new(cfg.clone(), work_dir.join("ffmpeg.log"));
+    let files = SegmentFiles::in_dir(&work_dir, 1, cfg.system.is_some());
+    eprintln!("recording {} at {}x{} for {seconds} s ({})", cfg.source_name(), cfg.width, cfg.height, cfg.backend.label());
+    let spawn = wall_us();
+    capture.start_segment(&files)?;
+    std::thread::sleep(Duration::from_millis(seconds * 500));
+    if demo_annotations {
+        let (w, h) = (cfg.width as i64, cfg.height as i64);
+        let now = wall_us();
+        session.annotations.push(WallAnnotation::Drawn {
+            id: "a1".into(),
+            ann: serde_json::json!({ "kind": "box", "color": "#FF514D", "bbox": [w / 4, h / 4, w / 2, h / 2] }),
+            start_us: now - 400_000,
+            end_us: now,
+            cleared_us: None,
+        });
+        session.annotations.push(WallAnnotation::Mark { id: "m1".into(), wall_us: now, at: Some([(w / 2) as i32, (h / 2) as i32]), label: Some("cli".into()) });
+    }
+    std::thread::sleep(Duration::from_millis(seconds * 500));
+    let stop = wall_us();
+    capture.stop_segment()?;
+    session.segments.push(SegmentRecord { files: files.clone(), spawn_wall_us: spawn, stop_wall_us: stop });
+    session.save()?;
+    for (name, stream) in [("video", "v:0"), ("mic", "a:0"), ("system", "a:1")] {
+        if let Some((first, last)) = ffmpeg::stream_span(&files.video, stream)? {
+            eprintln!("{name}: starts {:+.3} s from start, spans {:.3} s of {:.3} s", first - spawn as f64 / 1e6, last - first, (stop - spawn) as f64 / 1e6);
+        }
+    }
+    for raw in [Some(&files.live_mic), files.live_system.as_ref()].into_iter().flatten() {
+        let bytes = std::fs::metadata(raw).map(|m| m.len()).unwrap_or(0);
+        eprintln!("{}: {:.3} s of 16 kHz PCM", raw.file_name().unwrap_or_default().to_string_lossy(), bytes as f64 / 32000.0);
+    }
+    if capture_only {
+        println!("{}", work_dir.display());
+        return Ok(ExitCode::SUCCESS);
+    }
+    cmd_process(&work_dir)
+}
+
 fn control_socket() -> PathBuf {
     let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
     dir.join("agentrec.sock")
@@ -174,7 +243,7 @@ fn cmd_control(action: &str) -> anyhow::Result<ExitCode> {
     use std::io::{BufRead, BufReader, Write};
     let path = control_socket();
     let mut s = std::os::unix::net::UnixStream::connect(&path)
-        .map_err(|e| anyhow::anyhow!("agentrec is not running ({}: {e}). Start it with scripts/run-linux.sh", path.display()))?;
+        .map_err(|e| anyhow::anyhow!("agentrec is not running ({}: {e}). Start the agentrec app first", path.display()))?;
     writeln!(s, "{action}")?;
     let mut reply = String::new();
     BufReader::new(s).read_line(&mut reply)?;

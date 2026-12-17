@@ -20,10 +20,7 @@ pub fn model_path() -> PathBuf {
     if let Some(p) = std::env::var_os("AGENTREC_MODEL") {
         return PathBuf::from(p);
     }
-    let base = std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share"));
-    base.join("agentrec/models").join(MODEL_FILE)
+    crate::data_dir().join("models").join(MODEL_FILE)
 }
 
 /// Download the model on first run. Nothing else ever goes over the network.

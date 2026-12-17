@@ -16,10 +16,17 @@ const ops = [];
 let drag = null;
 let pointer = [0, 0];
 
-const shot = new URLSearchParams(location.search).get("shot");
+const params = new URLSearchParams(location.search);
+const shot = params.get("shot");
 canvas.width = window.innerWidth;
 canvas.height = window.innerHeight;
-if (shot) {
+if (params.has("w")) {
+	// Live overlay (macOS): the window is in points, the canvas in video pixels.
+	canvas.width = Number(params.get("w"));
+	canvas.height = Number(params.get("h"));
+	document.documentElement.classList.add("live");
+	render();
+} else if (shot) {
 	shotImg.onload = () => {
 		canvas.width = shotImg.naturalWidth;
 		canvas.height = shotImg.naturalHeight;
