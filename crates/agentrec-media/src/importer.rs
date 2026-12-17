@@ -42,7 +42,7 @@ pub fn import_media(video: &Path, transcript_file: &Path, out_dir: &Path, title:
     let video_in = dir.join("source.mp4");
     ffmpeg::run(&[
         "-i", &video.to_string_lossy(), "-map", "0:v:0", "-map", "0:a?", "-c:v", "libx264", "-preset", "veryfast",
-        "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", &video_in.to_string_lossy(),
+        "-pix_fmt", "yuv420p", "-c:a", ffmpeg::AAC, "-movflags", "+faststart", &video_in.to_string_lossy(),
     ])?;
     let mut m = Manifest {
         schema: BUNDLE_SCHEMA.into(),

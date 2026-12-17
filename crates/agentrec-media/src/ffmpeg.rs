@@ -10,6 +10,10 @@ pub struct Probe {
     pub has_audio: bool,
 }
 
+/// The AAC encoder. On macOS, Apple's AudioToolbox encoder: Homebrew's ffmpeg
+/// 9.1 native `aac` encoder spun at 100% CPU on a 16 kHz mono track in CI.
+pub const AAC: &str = if cfg!(target_os = "macos") { "aac_at" } else { "aac" };
+
 pub fn run(args: &[&str]) -> Result<()> {
     let out = Command::new("ffmpeg")
         .args(["-hide_banner", "-loglevel", "error", "-y"])

@@ -12,7 +12,7 @@ export AGENTREC_LIBRARY="$out/library"
 watch() {
   local limit=$1 t=0
   shift
-  echo "+ $*"
+  echo "+ $*" >&2
   "$@" &
   local pid=$!
   while kill -0 "$pid" 2>/dev/null; do
@@ -39,9 +39,14 @@ check() {
   if "$@"; then echo "PASS: $name"; else echo "FAIL: $name"; failed+=("$name"); fi
 }
 
-watch 60 ffmpeg -hide_banner -loglevel verbose -y -i fixtures/video/demo.mp4 -map 0:v:0 -map 0:a? -c:v libx264 -preset veryfast \
-  -pix_fmt yuv420p -c:a aac -movflags +faststart "$out/transcode.mp4" </dev/null >"$out/transcode.log" 2>&1 \
-  && echo "PASS: plain ffmpeg transcode of demo.mp4" || { echo "FAIL: plain ffmpeg transcode of demo.mp4"; tail -30 "$out/transcode.log"; }
+ffmpeg -hide_banner -version | head -1
+for enc in "aac" "aac -ar 48000" "aac_at"; do
+  if watch 30 ffmpeg -hide_banner -loglevel error -y -i fixtures/video/demo.mp4 -vn -c:a $enc "$out/aac-test.m4a" </dev/null >/dev/null 2>&1; then
+    echo "INFO: ffmpeg -c:a $enc on the 16 kHz fixture finished"
+  else
+    echo "INFO: ffmpeg -c:a $enc on the 16 kHz fixture did not finish in 30 s"
+  fi
+done
 
 for b in fixtures/bundles/*.agentrec; do
   watch 60 "$bin/agentrec" validate "$b" | tee -a "$out/validate.txt"

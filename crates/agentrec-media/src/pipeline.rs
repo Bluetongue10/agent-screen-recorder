@@ -137,7 +137,7 @@ fn finalise_video(s: &RecordingSession, tl: &Timeline, out: &Path) -> Result<()>
         "-filter_complex".into(), graph,
         "-map".into(), "[v]".into(), "-map".into(), "[aac]".into(),
         "-c:v".into(), "libx264".into(), "-preset".into(), "veryfast".into(), "-crf".into(), "23".into(),
-        "-pix_fmt".into(), "yuv420p".into(), "-c:a".into(), "aac".into(), "-b:a".into(), "128k".into(),
+        "-pix_fmt".into(), "yuv420p".into(), "-c:a".into(), ffmpeg::AAC.into(), "-b:a".into(), "128k".into(),
         "-movflags".into(), "+faststart".into(), video.to_string_lossy().into_owned(),
         "-map".into(), "[wav0]".into(), "-c:a".into(), "pcm_s16le".into(), "-map_metadata".into(), "-1".into(),
         "-fflags".into(), "+bitexact".into(), out.join("audio/mic.wav").to_string_lossy().into_owned(),
