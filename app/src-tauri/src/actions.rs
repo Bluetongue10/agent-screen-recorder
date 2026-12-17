@@ -73,9 +73,9 @@ fn ensure_capsule(app: &AppHandle) {
         .max_inner_size(760.0, 64.0)
         .position(((sw as f64 - 760.0) / 2.0).max(0.0), 16.0)
         .decorations(false)
-        .resizable(false)
         .always_on_top(true)
         .skip_taskbar(true)
+        .focusable(false)
         .focused(false)
         .build();
 }
@@ -93,11 +93,13 @@ fn ensure_overlay(app: &AppHandle, layout: &str) {
     let _ = WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App(url.into()))
         .title("agentrec transcript")
         .inner_size(w, h)
+        .min_inner_size(w, h)
+        .max_inner_size(w, h)
         .position(x, y)
         .decorations(false)
-        .resizable(false)
         .always_on_top(true)
         .skip_taskbar(true)
+        .focusable(false)
         .focused(false)
         .build();
 }
