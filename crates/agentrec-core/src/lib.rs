@@ -3,6 +3,7 @@ pub mod attach;
 pub mod bundle;
 pub mod captions;
 pub mod import;
+pub mod ink;
 pub mod keyframes;
 pub mod model;
 pub mod readme;

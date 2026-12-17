@@ -11,3 +11,4 @@ serde_json.workspace = true
 schemars.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
+tiny-skia = "0.12"
