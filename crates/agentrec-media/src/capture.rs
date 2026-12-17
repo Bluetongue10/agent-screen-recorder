@@ -137,7 +137,7 @@ impl FfmpegCapture {
         ]);
         let raw = |input: &str, out: &Path| {
             vec![
-                s("-map"), input.to_string(), s("-ac"), s("1"), s("-ar"), s("16000"), s("-f"), s("s16le"),
+                s("-map"), input.to_string(), s("-af"), s("asetpts=N/SR/TB"), s("-ac"), s("1"), s("-ar"), s("16000"), s("-f"), s("s16le"),
                 s("-flush_packets"), s("1"), out.to_string_lossy().into_owned(),
             ]
         };
