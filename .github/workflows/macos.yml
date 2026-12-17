@@ -3,6 +3,7 @@ name: build
 on:
   push:
     branches: [build/macos, main]
+    paths-ignore: ["**.md", "build-review/**", "reports/**"]
   workflow_dispatch:
 
 concurrency:

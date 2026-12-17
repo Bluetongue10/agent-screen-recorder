@@ -106,7 +106,7 @@ fn finalise_video(s: &RecordingSession, tl: &Timeline, out: &Path) -> Result<()>
             match ffmpeg::stream_span(&seg.files.video, &format!("a:{a}"))? {
                 None => graph += &format!("anullsrc=r=48000:cl=mono,{norm}"),
                 Some((a0, _)) => {
-                    let lead = (a0 * 1e6) as i64 - v0 as i64;
+                    let lead = (a0 * 1e6) as i64 + seg.files.pts_epoch_us as i64 - v0 as i64;
                     let shift = if lead >= 0 {
                         format!("adelay={}:all=1", lead / 1000)
                     } else {

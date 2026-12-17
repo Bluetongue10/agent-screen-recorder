@@ -90,6 +90,11 @@ fn screencapturekit_segment_processes_into_a_bundle_with_inked_frames() {
     let bundle = dir.join("out.agentrec");
     agentrec_media::pipeline::process(&agentrec_media::transcribe::Engine::load, &session, &bundle, |_| {})
         .unwrap_or_else(|f| panic!("{}: {:#}", f.step, f.error));
+    for track in ["mic", "system"] {
+        let pcm = ffmpeg::read_wav16k(&bundle.join(format!("audio/{track}.wav"))).unwrap();
+        let first_loud = pcm.iter().position(|v| v.abs() > 0.05).map(|i| i as f64 / 16000.0);
+        assert!(matches!(first_loud, Some(t) if t < 0.3), "{track}.wav: first audible sample at {first_loud:?} s, expected the tone from the start");
+    }
     let report = agentrec_core::validate::validate_bundle(&bundle);
     assert!(report.errors.is_empty(), "{:?}", report.errors);
     let m: serde_json::Value = serde_json::from_slice(&std::fs::read(bundle.join("manifest.json")).unwrap()).unwrap();

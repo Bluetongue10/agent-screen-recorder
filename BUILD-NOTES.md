@@ -4,6 +4,41 @@ Thursday 17 Dec 2026, updated after the Astra review.
 
 The Linux X11 build is on `build/overnight-linux` in `/workspace/repos/agent-screen-recorder-wt/build`.
 
+## macOS port, 17 Dec
+
+Branch `build/macos`. Goal: a Mac build that records the display, your voice and call audio, keeps drawings and marks, shows live YOU and CALL text, and ends in a validated bundle in Review, without changing Linux. No Mac was available. GitHub's macOS runners were the only Mac. See README.md, "Run on macOS", for install and a manual checklist.
+
+**How it works.**
+- `app/src-tauri/sck/main.swift` builds `agentrec-sck`, which ships inside the .app. It feeds ScreenCaptureKit video (scaled to a 1920 px long edge), ScreenCaptureKit system audio and the microphone (AVCaptureSession) to ffmpeg through FIFOs. Video is paced at 30 fps from a start time Rust chooses. Audio is placed by sample position from the Mac host clock, so gaps become silence.
+- ffmpeg writes the same segment files as on Linux, so the live pass, pause and resume, and processing are shared. FIFO tracks count from pts 0, and `SegmentFiles.pts_epoch_us` records the wall-clock time of pts 0. X11 keeps 0.
+- `CaptureConfig.backend` (`x11` or `screencapturekit`) sets the manifest's capture label, `video.overlay` and source size. ScreenCaptureKit leaves agentrec's windows out of the video, so the manifest says `excluded`. Processing then keeps `frames/fNN.clean.png` and draws the ink with `agentrec_core::ink` (tiny-skia, mirroring draw.js).
+- The draw surface is a transparent window at NSScreenSaverWindowLevel on every Space, beside full-screen apps. Its canvas is sized in video pixels, so pointer points map to video pixels on Retina. The capsule and transcript float one level above. Shortcuts use the Tauri plugin, which calls RegisterEventHotKey, with ⌃⌥⇧.
+- The model and settings live in `~/Library/Application Support/agentrec`. Recordings stay in `~/Recordings/agentrec`, as on Linux. Clipboard is `pbcopy`, reveal is `open`, and the app adds Homebrew to PATH when opened from Finder. transcribe.cpp builds with Metal and falls back to the CPU.
+- The panel shows a first-run card when Screen Recording, Microphone or ffmpeg is missing, with buttons that open the right System Settings pane. Info.plist has the usage strings. Entitlements.plist has audio input. The build is ad-hoc signed without hardened runtime.
+
+**Verified in CI only** (macos-15 runner, Apple Silicon, macOS 15.8.3, Homebrew ffmpeg 9.1, Screen Recording and Microphone already granted by the image):
+- Release build, the workspace tests, a bundled `agentrec.app` and `agentrec_0.1.0_aarch64.dmg` with `agentrec-sck` inside, ad-hoc signature, and `codesign --verify --deep --strict`. Run https://github.com/Bluetongue10/agent-screen-recorder/actions/runs/50034022682 uploaded artifact `agentrec-macos-arm64`.
+- `agentrec validate` on both fixture bundles, and `agentrec import` of `fixtures/video/demo.mp4`.
+- A real 14 s ScreenCaptureKit capture by `agentrec record --meeting --demo-annotations` (run 50034022682). Video, mic and system tracks started at +0.000 s and spanned 14.43, 14.76 and 14.42 s of 14.45 s. The system track holds the fixture call that `afplay` played on the runner. That run's bundle had silent audio because of a processing bug (below). Reprocessing the same capture here with the fix gave 47 YOU and 23 CALL words, three frames with clean copies and `overlay: excluded`.
+
+**Problems found on the runner and fixed.**
+- `macos-14` is rejected ("The configuration 'macos-14-arm64-us-xl' is not supported"). The job uses `macos-15`. See `build-review/macos/runner-probe.txt`.
+- Homebrew ffmpeg 9.1's native `aac` encoder spins at 100% CPU on 16 kHz mono input (a `sample` stack showed the `enc0:1:aac` thread busy). It finishes at 48 kHz, and `aac_at` finishes on both. macOS encodes AAC with `aac_at`.
+- ffmpeg 9.1 rejects `-thread_queue_size` on inputs (exit 234), and applied `-itsoffset` to the rawvideo input but not to s16le. FIFO tracks therefore count from pts 0, with the epoch stored beside them.
+- After that change, processing compared a wall-clock video start with a file-relative audio start and trimmed all audio away. The fix adds the epoch, and `tests/sck_fifo_capture.rs` now asserts audible audio from the start.
+
+**Local checks on Linux** (rerun them with these commands):
+- `cargo test --release --workspace`: 32 tests pass and 1 is ignored. `cargo test --release -p agentrec-media --test sck_fifo_capture -- --include-ignored` also runs the processing test, which needs the model.
+- `tests/fake-sck.py` speaks `agentrec-sck`'s contract. It runs the FIFO plumbing, stop order and processing with inked frames under Linux ffmpeg 7.1.
+- `scripts/check-e2e.sh walkthrough` and `meeting` on `:12` pass (31 and 33 checks, live median 2251 ms). See `build-review/macos/linux-e2e-*.txt`. A test pins the X11 ffmpeg arguments to their previous value.
+
+**Untested on real hardware.**
+- The overlay windows: level above full-screen apps, every Space, focus and Esc in draw mode, and click-through after leaving draw mode.
+- Retina mapping of pointer to video pixels (the runner display is 1024×768 at 1x).
+- The real microphone through AVCaptureSession (CI used the fixture file), the permission prompts, and the first-run card.
+- Global shortcuts, Metal transcription speed, the live pass's latency, and exclusion of the app's own windows. The CLI capture excluded no app because there was no app window.
+- Intel Macs. The code builds for x86_64 by design, but no Intel job ran.
+
 ## Astra review, 17 Dec
 
 - **Goal.** Record the entire display, voice and drawings during walkthroughs and meetings. Check that another person can replay the recording, inspect each mark and give the bundle to an agent. Evidence is under `build-review/astra/`. The offline comparison is `reports/build.html`.
