@@ -21,6 +21,6 @@ fn build_sck_helper() {
         .expect("run xcrun swiftc");
     assert!(status.success(), "swiftc failed for sck/main.swift");
     let out_dir = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
-    let profile_dir = out_dir.ancestors().nth(3).unwrap();
-    std::fs::copy(&out, profile_dir.join("agentrec-sck")).unwrap();
+    let build_dir = out_dir.ancestors().find(|p| p.file_name().is_some_and(|n| n == "build")).unwrap();
+    std::fs::copy(&out, build_dir.parent().unwrap().join("agentrec-sck")).unwrap();
 }
