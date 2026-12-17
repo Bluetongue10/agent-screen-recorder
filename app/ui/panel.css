@@ -183,6 +183,7 @@ main { flex: 1; position: relative; overflow: auto; min-width: 0; }
 .row-t:hover { background: var(--paper); }
 .row-t.now { background: #F0FDF8; border-left-color: var(--mint-ink); }
 .row-t .tm { font-family: var(--f-mono); font-size: 10.5px; line-height: 18px; color: var(--muted); }
+.row-t .refs { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px; }
 .row-t .who { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-height: 18px; }
 .row-t .tx { font-size: 12.5px; line-height: 1.45; margin-top: 2px; }
 .row-t mark { background: #FFF1C2; color: inherit; }

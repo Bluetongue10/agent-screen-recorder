@@ -26,20 +26,21 @@ function speakerStyles(speakers) {
 }
 
 const annStart = (a) => a.kind === "mark" ? a.t : a.t_start;
-const annEnd = (a) => a.kind === "mark" ? a.t : a.t_end;
+const annKind = (a) => a.kind === "ink" ? a.style : a.kind;
+const annIcon = (a) => a.style === "highlighter" ? "highlighter" : KIND_ICON[a.kind];
 
 function annSummary(a) {
 	if (a.kind === "mark") return a.at ? `at ${a.at[0]}, ${a.at[1]}` : "no position";
 	const [x, y, w, h] = a.bbox;
 	const geo = `${w} × ${h} at ${x}, ${y}`;
-	if (a.kind === "ink") return `${a.style} · ${geo}`;
+	if (a.kind === "arrow") return `${a.from.join(", ")} → ${a.to.join(", ")}`;
 	if (a.kind === "spotlight") return `${a.shape} · ${geo}`;
 	return geo;
 }
 
 function inlineTag(a) {
-	if (a.kind === "mark") return `<span class="tag rec"><span class="i i-flag"></span>${esc(a.label || "mark")}</span>`;
-	return `<span class="tag"><span class="swatch-sq" style="background:${esc(a.color || "#FF514D")}"></span>${a.kind}</span>`;
+	if (a.kind === "mark") return `<span class="tag rec"><span class="i i-flag"></span>mark ${esc(a.id)}${a.label ? ` · ${esc(a.label)}` : ""}</span>`;
+	return `<span class="tag"><span class="i i-${annIcon(a)}"></span>${esc(annKind(a))} ${esc(a.id)}</span>`;
 }
 
 function highlight(text, q) {
@@ -72,6 +73,15 @@ export async function renderReview(main, path, ctx) {
 	const segments = tr?.segments || [];
 	const anns = (m.annotations || []).slice().sort((a, b) => annStart(a) - annStart(b));
 	const frames = (m.frames || []).slice().sort((a, b) => a.t - b.t);
+	const bySegment = new Map();
+	for (const a of anns) {
+		const t = annStart(a);
+		const segment = segments.findLast((g) => g.start_ms <= t && t < g.end_ms);
+		if (segment) {
+			if (!bySegment.has(segment)) bySegment.set(segment, []);
+			bySegment.get(segment).push(a);
+		}
+	}
 	const marks = anns.filter((a) => a.kind === "mark");
 	const imp = (m.imports || [])[0];
 	const view = { tab: "transcript", q: "", target: "claude", task: DEFAULT_TASK, videoOk: true, now: 0 };
@@ -196,16 +206,16 @@ export async function renderReview(main, path, ctx) {
 		let html = "";
 		if (view.tab === "transcript") {
 			html = segments.filter((g) => !q || g.text.toLowerCase().includes(q) || (spk[g.speaker]?.label || "").toLowerCase().includes(q)).map((g) => {
-				const tags = anns.filter((a) => annStart(a) >= g.start_ms && annStart(a) < g.end_ms).map(inlineTag).join("");
-				return `<div class="row-t" data-seek="${g.start_ms}" data-s="${g.start_ms}" data-e="${g.end_ms}"><span class="tm">${fmtTime(g.start_ms)}</span><div><div class="who">${speakerTag(g.speaker)}${tags}</div><div class="tx">${highlight(g.text, q)}</div></div></div>`;
+				const tags = (bySegment.get(g) || []).map(inlineTag).join("");
+				return `<div class="row-t" data-seek="${g.start_ms}" data-s="${g.start_ms}" data-e="${g.end_ms}"><span class="tm">${fmtTime(g.start_ms)}</span><div><div class="who">${speakerTag(g.speaker)}</div><div class="tx">${highlight(g.text, q)}</div>${tags ? `<div class="refs">${tags}</div>` : ""}</div></div>`;
 			}).join("") || `<div class="none">${segments.length ? "No lines match." : "No transcript in this bundle. Attach one below the player."}</div>`;
 		} else if (view.tab === "annotations") {
-			html = anns.filter((a) => !q || `${a.kind} ${a.label || ""} ${a.id}`.toLowerCase().includes(q)).map((a) => `
+			html = anns.filter((a) => !q || `${a.kind} ${a.style || ""} ${a.label || ""} ${a.id}`.toLowerCase().includes(q)).map((a) => `
 				<div class="ann-row" data-seek="${annStart(a)}"><span class="tm">${fmtTime(annStart(a))}</span>
-					<span class="i i-${KIND_ICON[a.kind]}" style="color:${a.kind === "mark" ? "var(--rec)" : esc(a.color || "var(--ink)")}"></span>
+					<span class="i i-${annIcon(a)}" style="color:${a.kind === "mark" ? "var(--rec)" : esc(a.color || "var(--ink)")}"></span>
 					${a.kind === "mark"
-						? `<input data-label="${esc(a.id)}" value="${esc(a.label || "")}" placeholder="Label this mark" spellcheck="false">`
-						: `<span><b style="font-weight:600">${a.kind}</b> <span class="geo">${esc(annSummary(a))}</span></span>`}
+						? `<input data-label="${esc(a.id)}" value="${esc(a.label || "")}" placeholder="${a.at ? `Mark at ${a.at.join(", ")}` : "Label this mark"}" spellcheck="false">`
+						: `<span><b style="font-weight:600">${esc(annKind(a))}</b> <span class="geo">${esc(annSummary(a))}</span></span>`}
 					<span class="geo">${esc(a.id)}${a.kind !== "mark" && a.t_cleared != null ? ` · cleared ${fmtTime(a.t_cleared)}` : ""}</span></div>`).join("") || `<div class="none">Nothing drawn or marked.</div>`;
 		} else {
 			const fs = frames.filter((f) => !q || `${f.id} ${f.reason}`.toLowerCase().includes(q));
@@ -224,7 +234,10 @@ export async function renderReview(main, path, ctx) {
 	list.addEventListener("click", (e) => {
 		if (e.target.closest("input")) return;
 		const row = e.target.closest("[data-seek]");
-		if (row) seek(+row.dataset.seek);
+		if (row) {
+			if (row.classList.contains("frame-card")) video.pause();
+			seek(+row.dataset.seek);
+		}
 	});
 	list.addEventListener("change", (e) => {
 		const id = e.target.dataset.label;
