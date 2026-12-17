@@ -61,6 +61,22 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         .build()
 }
 
+pub fn countdown_escape(app: &AppHandle, active: bool) {
+    let key = Shortcut::new(None, Code::Escape);
+    if active {
+        if let Err(e) = app.global_shortcut().on_shortcut(key, |app, _, event| {
+            if event.state() == ShortcutState::Pressed {
+                let app = app.clone();
+                std::thread::spawn(move || dispatch(&app, Input::Cancel));
+            }
+        }) {
+            actions::toast(app, "Esc is unavailable", &e.to_string());
+        }
+    } else {
+        let _ = app.global_shortcut().unregister(key);
+    }
+}
+
 pub fn register(app: &AppHandle) {
     for (code, action) in BINDINGS {
         if let Err(e) = app.global_shortcut().register(Shortcut::new(Some(CHORD), code)) {

@@ -116,6 +116,9 @@ pub fn dispatch(app: &AppHandle, input: Input) -> bool {
     let mut c = shared.lock().unwrap();
     let Some(to) = next(c.phase, input) else { return false };
     let from = c.phase;
+    if from == Phase::Countdown {
+        crate::hotkeys::countdown_escape(app, false);
+    }
     let res = match (from, to) {
         (_, Phase::Countdown) => start_countdown(app, &mut c),
         (Phase::Countdown, Phase::Recording) => begin_recording(app, &mut c),
@@ -179,6 +182,7 @@ fn start_countdown(app: &AppHandle, c: &mut Core) -> Result<()> {
     c.error = None;
     c.processing = None;
     ensure_capsule(app);
+    crate::hotkeys::countdown_escape(app, true);
     if let Some(w) = win(app, "panel") {
         let _ = w.hide();
     }
