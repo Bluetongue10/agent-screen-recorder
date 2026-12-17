@@ -1,5 +1,4 @@
 {
-  "app": { "macOSPrivateApi": true },
   "bundle": {
     "active": true,
     "targets": ["app", "dmg"],
