@@ -158,7 +158,7 @@ pub fn dispatch(app: &AppHandle, input: Input) -> bool {
     match res {
         Ok(()) => c.phase = to,
         Err(e) => {
-            c.error = Some(ErrorInfo { step: format!("{:?} → {:?}", from, to), message: format!("{e:#}") });
+            c.error = Some(ErrorInfo { step: if from == Phase::Countdown { "screen capture".into() } else { format!("{from:?} to {to:?}") }, message: format!("{e:#}") });
             c.phase = Phase::Error;
             if let Some(mut r) = c.rec.take() {
                 let _ = r.capture.stop_segment();
@@ -178,6 +178,7 @@ fn start_countdown(app: &AppHandle, c: &mut Core) -> Result<()> {
     c.countdown_gen += 1;
     let gen = c.countdown_gen;
     c.countdown = 3;
+    c.last_session_dir = None;
     c.review_path = None;
     c.error = None;
     c.processing = None;

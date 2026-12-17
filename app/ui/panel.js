@@ -202,7 +202,7 @@ function renderProcessing() {
 			${steps}
 			<div class="ft"><span>${eta}</span><span class="faint">${esc(setup.transcriber.model)} · ${esc(setup.transcriber.backend)}</span></div>
 		</div>
-		<div class="sub">You can start another recording. It waits in the queue.</div>
+		<div class="sub">Review opens when the bundle is ready.</div>
 	</div>`;
 }
 
@@ -213,8 +213,8 @@ function renderError() {
 	main.innerHTML = `<div class="centred">
 		<div class="retro err">
 			<div class="titlebar"><span>agentrec · ${esc(e.step)}</span><span class="grow"></span><span class="ctl"><i></i></span></div>
-			<div class="body">${WARN}<div><div class="bt">${esc(e.step[0].toUpperCase() + e.step.slice(1))} failed</div><div>${esc(e.message)}</div><div class="rnote">The raw capture is kept. Retry resumes from this step.</div></div></div>
-			<div class="actions"><button class="rbtn" data-act="idle">Back</button><button class="rbtn def" data-act="retry">Retry</button></div>
+			<div class="body">${WARN}<div><div class="bt">${esc(e.step[0].toUpperCase() + e.step.slice(1))} failed</div><div>${esc(e.message)}</div><div class="rnote">${state.can_reprocess ? "Retry processes the saved capture again." : "Check the inputs before starting a new recording."}</div></div></div>
+			<div class="actions"><button class="rbtn" data-act="idle">Back</button><button class="rbtn def" data-act="${state.can_reprocess ? "retry" : "start"}">${state.can_reprocess ? "Retry" : "Try again"}</button></div>
 		</div>
 	</div>`;
 }
@@ -222,7 +222,7 @@ function renderError() {
 function render() {
 	const key = state.phase === "review" ? `review:${state.review_path}` : RECORDING.has(state.phase) ? `rec:${state.phase}` : state.phase;
 	document.getElementById("caption").textContent = { review: "review", processing: "processing", error: "error" }[state.phase] || (RECORDING.has(state.phase) ? "recording" : "control panel");
-	if (state.phase === "processing") renderProcessing();
+	if (state.phase === "processing") { shown = key; renderProcessing(); }
 	else if (key !== shown) {
 		shown = key;
 		if (state.phase === "idle") renderIdle();

@@ -55,6 +55,7 @@ pub struct ErrorInfo {
 /// What every window renders.
 #[derive(Debug, Clone, Serialize)]
 pub struct AppState {
+    pub can_reprocess: bool,
     pub transcriber_ready: bool,
     pub phase: Phase,
     pub mode: Mode,
@@ -126,6 +127,7 @@ impl Core {
 
     pub fn snapshot(&self) -> AppState {
         AppState {
+            can_reprocess: self.last_session_dir.is_some(),
             transcriber_ready: crate::actions::engine_ready(),
             phase: self.phase,
             mode: self.rec.as_ref().map(|r| r.session.mode).unwrap_or(self.settings.mode),
