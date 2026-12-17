@@ -1,0 +1,56 @@
+# agentrec end-to-end check, mode=walkthrough, Thu Dec 17 18:12:12 AEDT 2026
+AGENTREC_FAKE_MIC=fixtures/audio/narration.wav (paced in real time into a FIFO that capture reads like a pulse source)
+start: xdotool key ctrl+alt+shift+space
+draw: xdotool key ctrl+alt+shift+d
+Window 18875782
+  Position: 0,0 (screen: 0)
+  Geometry: 1920x1200
+Window 18874434
+  Position: 585,45 (screen: 0)
+  Geometry: 760x64
+box: drag (400,300) -> (612,348), expect bbox [400,300,212,48]
+arrow: (900,700) -> (1100,500), expect from [900,700] to [1100,500]
+pointer mark: M in draw mode at (1300,420), expect at [1300,420]
+PASS Escape closed draw mode
+mark: xdotool key ctrl+alt+shift+m
+pause chord held for 3.1 s
+stop: xdotool key ctrl+alt+shift+space at 18:12:41
+bundle ready at 18:37:37: /tmp/e2e-lib/2026-12-17_1812_walkthrough-18-12.agentrec
+clock check: wall clock moved +1487.4 s relative to uptime during the run (JUMP: durations in this run are not trustworthy)
+ok: /tmp/e2e-lib/2026-12-17_1812_walkthrough-18-12.agentrec (8 annotations, 4 frames, 57 words)
+seg-001.mkv: 527 frames over 17.6 s; stalls after the first frame (length s, at s): none
+seg-002.mkv: 176 frames over 6.1 s; stalls after the first frame (length s, at s): none
+PASS container duration 23.370 s is within 100 ms of the video stream (captions and audio end with the video)
+segments 2, pauses [{'t': 17403, 'duration_ms': 3162}], start latency per segment [0.092, 0.108] s
+PASS B4 video.mp4 video stream 23.370 s vs wall clock minus pauses from first frame 23.355 s (diff 15 ms, limit 100)
+video.mp4 streams: ['h264,video', 'aac,audio', 'mov_text,subtitle']
+PASS B4 audio/mic.wav mean -22.0 dB
+mic words 57: Here is the login page on a narrow window. Look at the top right corner of the header. The login button slides under the search field when the window gets narrow. I will draw a box around it, and this arrow shows where the button should sit. The error battle also overlaps the footer after a resize.
+PASS B5 mic transcript has 57 words; WER vs narration.txt prefix 3.4% (pause cuts some reference words, so this overcounts)
+PASS full display video
+PASS bottom right square
+PASS pen endpoints [4, 4] and [320, 95]
+PASS highlighter endpoints [720, 795] and [1120, 795]
+PASS spotlight bounds
+PASS pause and resume
+PASS a1 interval 8363..8401, cleared at 13373
+PASS a2 interval 9095..9099, cleared at 13373
+PASS a3 interval 9386..9756, cleared at 13373
+PASS a4 interval 10109..10496, cleared at 13373
+PASS a5 interval 10728..11092, cleared at 13373
+PASS a6 interval 11409..11795, cleared at 13373
+PASS B6 manifest box bbox [400, 300, 212, 48] vs [400,300,212,48]
+PASS B6 manifest arrow from [900, 700] to [1100, 500]
+PASS B6 pointer mark at [[1300, 420], None] includes [1300,420]
+PASS marks in manifest: [('m1', 12601, [1300, 420]), ('m2', 14950, None)]
+PASS freeze-and-mark: box t_cleared 13373 set when draw mode ended
+PASS a1 in a frame before clear
+PASS a2 in a frame before clear
+PASS a3 in a frame before clear
+PASS a4 in a frame before clear
+PASS a5 in a frame before clear
+PASS a6 in a frame before clear
+PASS key frame at m1 time
+PASS key frame at m2 time
+PASS B5 every annotation and mark is in a key frame: [('f01', 500, 'start', []), ('f02', 12601, 'mark', ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'm1']), ('f03', 14950, 'mark', ['m2']), ('f04', 22854, 'end', [])], contact sheet contact-sheet.png
+RESULT: all checks passed
