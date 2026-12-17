@@ -127,22 +127,23 @@ function renderIdle() {
 			</div>
 			<div class="in card" style="top:170px">
 				<div class="lab"><span class="label">Microphone</span><div class="meter" id="mic-meter">${meter(state.levels?.mic || 0, 10, { peak: true })}</div></div>
-				<div class="field"><span class="i i-mic"></span><span class="grow">${esc(setup.mic.device)}</span><span class="i i-chevron faint"></span></div>
+				<div class="field"><span class="i i-mic"></span><span class="grow">${esc(setup.mic.device)}</span></div>
 			</div>
 			<div class="in card" style="top:258px">
 				<div class="row" style="justify-content:space-between">
 					<div style="min-width:0"><div class="label" style="margin-bottom:4px">System audio</div><div class="small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${s.system_audio ? esc(setup.system.device) : "Off. Meeting mode turns it on."}</div></div>
-					<span class="toggle ${s.system_audio ? "on" : ""}" data-setting="system_audio" role="switch"></span>
+					<button class="toggle ${s.system_audio ? "on" : ""}" data-setting="system_audio" role="switch" aria-label="System audio" aria-checked="${s.system_audio}"></button>
 				</div>
 			</div>
 			<div class="in card" style="top:336px">
 				<div class="lab"><span class="label">Transcript</span><span class="tag">English · auto</span></div>
 				<div class="row" style="justify-content:space-between">
 					<div style="display:flex;gap:8px;align-items:center"><span class="i i-transcript"></span><span style="font-weight:550">On-device, ${s.live ? "live" : "after stop"}</span></div>
-					<span class="small" style="display:flex;align-items:center;gap:6px">Live <span class="toggle ${s.live ? "on" : ""}" data-setting="live" role="switch"></span></span>
+					<span class="small" style="display:flex;align-items:center;gap:6px">Live <button class="toggle ${s.live ? "on" : ""}" data-setting="live" role="switch" aria-label="Live transcript" aria-checked="${s.live}"></button></span>
 				</div>
 				<div class="small mono" style="font-size:10.5px;margin-top:6px">${esc(setup.transcriber.model)} · word times</div>
-				<button class="linkbtn" data-act="import"><span class="i i-import"></span>Import video or transcript…</button>
+				${s.live ? `<div class="seg layout" aria-label="Transcript layout">${[["side", "Side panel"], ["caption", "Caption bar"]].map(([id, label]) =>
+					`<button data-layout="${id}" aria-pressed="${s.overlay_layout === id}">${label}</button>`).join("")}</div>` : ""}
 			</div>
 			<div class="center">
 				<div class="glow"></div>
@@ -159,7 +160,7 @@ function renderIdle() {
 					<div class="out card"><div class="n"><span class="i i-box"></span>annotations</div><div class="s">Ink, box, arrow, spotlight, marks</div></div>
 					<div class="out card"><div class="n"><span class="i i-display"></span>frames/</div><div class="s">Up to 20 key frames with your marks</div></div>
 					<div class="out card"><div class="n"><span class="i i-agent"></span>README.md</div><div class="s">What to open first, then a timeline</div></div>
-					<div class="out card"><div class="n"><span class="i i-play"></span>video.mp4</div><div class="s">H.264 with mic and system audio</div></div>
+					<div class="out card"><div class="n"><span class="i i-play"></span>video.mp4</div><div class="s">H.264 with mic${s.system_audio ? " and system audio" : " audio"}</div></div>
 					<div class="out card new"><div class="n"><span class="i i-captions"></span>captions.vtt</div><div class="s">Subtitles for any player</div></div>
 				</div>
 				<div class="label" style="margin-top:16px">Copy for</div>
@@ -174,12 +175,12 @@ function renderRecording() {
 	const paused = state.phase === "paused";
 	const label = { countdown: "Starting…", recording: "Recording…", drawing: "Drawing…", paused: "Paused" }[state.phase];
 	main.innerHTML = `<div class="centred">
-		<span class="pill"><span class="i i-rec" style="color:${paused ? "var(--ink-amber)" : "var(--rec)"}"></span>${state.mode === "meeting" ? "meeting" : "walkthrough"} <span class="dot"></span> the panel hides while you record</span>
+		<span class="pill"><span class="i i-rec" style="color:${paused ? "var(--ink-amber)" : "var(--rec)"}"></span>${state.mode === "meeting" ? "meeting" : "walkthrough"} <span class="dot"></span> ${state.system_audio ? "mic + system audio" : "microphone"}</span>
 		<h1 class="pixel">${label}</h1>
 		<div class="recline"><span class="i i-rec recdot x2" style="color:var(--rec);${paused ? "visibility:hidden" : ""}"></span><span class="bigtime ${paused ? "paused" : ""}" id="bigtime">${state.phase === "countdown" ? state.countdown : fmtTime(state.elapsed_ms)}</span></div>
 		<div style="display:flex;gap:8px">
-			<button class="btn ghost" data-act="pause"><span class="i i-${paused ? "play" : "pause"}"></span>${paused ? "Resume" : "Pause"}</button>
-			<button class="btn rec" data-act="stop"><span class="i i-stop"></span>Stop and save</button>
+			${state.phase === "countdown" ? `<button class="btn ghost" data-act="stop">Cancel</button>` : `<button class="btn ghost" data-act="pause"><span class="i i-${paused ? "play" : "pause"}"></span>${paused ? "Resume" : "Pause"}</button>
+			<button class="btn rec" data-act="stop"><span class="i i-stop"></span>Stop and save</button>`}
 		</div>
 		<div class="sub">${kbds(shortcut("toggle"))} stops from anywhere</div>
 	</div>`;
@@ -198,7 +199,7 @@ function renderProcessing() {
 	main.innerHTML = `<div class="centred">
 		<h1 class="pixel">Making the bundle</h1>
 		<div class="card proc">
-			<div class="hd"><span class="tt">${esc(p.title)}</span><span class="tag">${fmtTime(p.duration_ms)}</span></div>
+			<div class="hd"><span class="tt">${esc(p.title)}</span><span class="tag">${p.duration_ms ? fmtTime(p.duration_ms) : "Measuring…"}</span></div>
 			${steps}
 			<div class="ft"><span>${eta}</span><span class="faint">${esc(setup.transcriber.model)} · ${esc(setup.transcriber.backend)}</span></div>
 		</div>
@@ -233,14 +234,15 @@ function render() {
 	const mm = document.getElementById("mic-meter");
 	if (mm) mm.innerHTML = meter(state.levels?.mic || 0, 10, { peak: true });
 	if (state.phase === "countdown") document.getElementById("bigtime").textContent = state.countdown;
-	renderLibrary();
 }
 
 function apply(next) {
 	if (!setup) return;
 	const refresh = state?.transcriber_ready !== next.transcriber_ready;
+	const selectionChanged = state?.review_path !== next.review_path;
 	state = next;
 	if (refresh) renderChrome();
+	if (selectionChanged) renderLibrary();
 	updateLogo(next.phase);
 	clock = { base: state.elapsed_ms || 0, at: performance.now(), running: state.phase === "recording" || state.phase === "drawing" };
 	render();
@@ -260,6 +262,12 @@ document.addEventListener("click", async (e) => {
 		const m = mode.dataset.mode;
 		if (m === setup.settings.mode) return;
 		setup.settings = { ...setup.settings, mode: m, system_audio: m === "meeting", live: m === "meeting" };
+		renderIdle();
+		return call("set_settings", { settings: setup.settings });
+	}
+	const layout = t.closest("[data-layout]");
+	if (layout) {
+		setup.settings.overlay_layout = layout.dataset.layout;
 		renderIdle();
 		return call("set_settings", { settings: setup.settings });
 	}
