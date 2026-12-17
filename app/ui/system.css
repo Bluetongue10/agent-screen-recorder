@@ -129,6 +129,8 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: def
 	display: block;
 }
 .titlebar .ctl i:last-child { background: #7C8189; }
+:root[data-os="macos"] .titlebar .ctl { order: -1; }
+:root[data-os="macos"] .titlebar:has(> .ctl) { padding: 0 12px 0 10px; }
 .logo { display: block; width: 18px; height: 18px; }
 
 .retro {
@@ -137,7 +139,9 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: def
 	box-shadow: inset 1px 1px 0 #FFFFFF, inset -1px -1px 0 #9C9C96, 3px 3px 0 rgba(14, 16, 18, .9);
 	font-family: var(--f-mono);
 }
-.retro .titlebar { height: 22px; font-size: 11px; background: var(--ink-2); }
+.retro .titlebar { height: 22px; font-size: 11px; background: var(--ink-2); gap: 8px; padding: 0 6px 0 8px; }
+.retro .titlebar .ctl i { width: 10px; height: 10px; }
+:root[data-os="macos"] .retro .titlebar:has(> .ctl) { padding: 0 8px 0 6px; }
 .retro .body { padding: 10px 12px; font-size: 12px; line-height: 1.5; color: #1B1C1E; }
 
 .card {

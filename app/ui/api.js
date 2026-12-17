@@ -1,3 +1,5 @@
+document.documentElement.dataset.os = /Macintosh/.test(navigator.userAgent) ? "macos" : /Windows/.test(navigator.userAgent) ? "windows" : "linux";
+
 const tauri = window.__TAURI__;
 const mock = tauri ? null : await import("./mock.js");
 
