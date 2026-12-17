@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// Three seconds through the fake helper: (config, files, start µs, stop µs).
-fn capture(dir: &Path) -> (CaptureConfig, SegmentFiles, u64, u64) {
+fn capture(dir: &Path, fake_mic: Option<PathBuf>) -> (CaptureConfig, SegmentFiles, u64, u64) {
     std::fs::create_dir_all(dir).unwrap();
     std::env::set_var("AGENTREC_SCK", Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake-sck.py"));
     let cfg = CaptureConfig {
@@ -17,13 +17,13 @@ fn capture(dir: &Path) -> (CaptureConfig, SegmentFiles, u64, u64) {
         fps: 30,
         mic: String::new(),
         mic_label: "fake".into(),
-        fake_mic: None,
+        fake_mic,
         system: Some("fake system".into()),
     };
-    let files = SegmentFiles::in_dir(dir, 1, true);
+    let mut files = SegmentFiles::in_dir(dir, 1, true);
     let mut cap = FfmpegCapture::new(cfg.clone(), dir.join("ffmpeg.log"));
     let start = wall_us();
-    cap.start_segment(&files).unwrap();
+    cap.start_segment(&mut files).unwrap();
     std::thread::sleep(Duration::from_secs(3));
     let stop = wall_us();
     cap.stop_segment().unwrap_or_else(|e| panic!("{e:#}\n{}", std::fs::read_to_string(dir.join("ffmpeg.log")).unwrap_or_default()));
@@ -36,13 +36,25 @@ fn temp(name: &str) -> PathBuf {
 
 #[test]
 fn screencapturekit_fifos_produce_a_segment_on_the_wall_clock() {
-    let dir = temp("sck");
-    let (_, files, start, stop) = capture(&dir);
+    check_segment("sck", None);
+}
+
+#[test]
+fn a_fake_mic_file_lines_up_with_screencapturekit_tracks() {
+    check_segment("sck-fake-mic", Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/audio/narration.wav").canonicalize().unwrap()));
+}
+
+fn check_segment(name: &str, fake_mic: Option<PathBuf>) {
+    let dir = temp(name);
+    let (_, files, start, stop) = capture(&dir, fake_mic);
     let secs = |us: u64| us as f64 / 1e6;
     for stream in ["v:0", "a:0", "a:1"] {
         let (first, last) = ffmpeg::stream_span(&files.video, stream).unwrap().unwrap_or_else(|| panic!("{stream} missing"));
+        let (first, last) = (first + secs(files.pts_epoch_us), last + secs(files.pts_epoch_us));
         assert!((first - secs(start)).abs() < 0.25, "{stream} starts {:.3} s from the segment start", first - secs(start));
-        assert!(last - first > 2.5 && last < secs(stop) + 0.25, "{stream} spans {:.3} s", last - first);
+        assert!(last - first > 2.5, "{stream} spans {:.3} s", last - first);
+        // Processing trims audio to the video, so only the video must end at stop.
+        assert!(stream != "v:0" || last < secs(stop) + 0.25, "video ends {:.3} s after stop", last - secs(stop));
     }
     for raw in [&files.live_mic, files.live_system.as_ref().unwrap()] {
         let pcm_s = std::fs::metadata(raw).unwrap().len() as f64 / 32000.0;
@@ -56,7 +68,7 @@ fn screencapturekit_fifos_produce_a_segment_on_the_wall_clock() {
 fn screencapturekit_segment_processes_into_a_bundle_with_inked_frames() {
     use agentrec_media::session::{RecordingSession, SegmentRecord, WallAnnotation};
     let dir = temp("sck-process");
-    let (cfg, files, start, stop) = capture(&dir);
+    let (cfg, files, start, stop) = capture(&dir, None);
     let mid = (start + stop) / 2;
     let session = RecordingSession {
         id: "TEST".into(),

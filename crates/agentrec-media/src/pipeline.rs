@@ -73,7 +73,7 @@ pub fn measure_timeline(s: &RecordingSession) -> Result<Timeline> {
     for seg in &s.segments {
         let (v0, _) = ffmpeg::stream_span(&seg.files.video, "v:0")?
             .with_context(|| format!("{} has no video frames", seg.files.video.display()))?;
-        let v0 = (v0 * 1e6) as u64;
+        let v0 = (v0 * 1e6) as u64 + seg.files.pts_epoch_us;
         let stop = seg.stop_wall_us.max(v0 + 1000);
         spans.push((v0, stop, off));
         off += (stop - v0) / 1000;

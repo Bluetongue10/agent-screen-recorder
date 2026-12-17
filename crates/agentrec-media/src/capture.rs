@@ -258,6 +258,10 @@ pub struct SegmentFiles {
     pub video: PathBuf,
     pub live_mic: PathBuf,
     pub live_system: Option<PathBuf>,
+    /// Wall-clock µs at pts 0 of `video`. X11 ffmpeg stamps wall time itself,
+    /// so 0 there. The macOS FIFO tracks count from the helper's start time.
+    #[serde(default)]
+    pub pts_epoch_us: u64,
 }
 
 impl SegmentFiles {
@@ -266,13 +270,15 @@ impl SegmentFiles {
             video: dir.join(format!("seg-{index:03}.mkv")),
             live_mic: dir.join(format!("live-mic-{index:03}.raw")),
             live_system: system.then(|| dir.join(format!("live-system-{index:03}.raw"))),
+            pts_epoch_us: 0,
         }
     }
 }
 
 /// Screen, mic and system audio as separate tracks on one wall clock.
 pub trait Capture: Send {
-    fn start_segment(&mut self, files: &SegmentFiles) -> Result<()>;
+    /// May set `files.pts_epoch_us`.
+    fn start_segment(&mut self, files: &mut SegmentFiles) -> Result<()>;
     fn stop_segment(&mut self) -> Result<()>;
 }
 
@@ -295,16 +301,15 @@ impl FfmpegCapture {
         FfmpegCapture { cfg, child: None, helper: None, fake_mic_player: None, fake_mic_played_ms: 0, log }
     }
 
-    /// `t0_us` is the wall-clock µs where the helper's first frame and sample sit.
-    fn args(&self, f: &SegmentFiles, t0_us: u64) -> Vec<String> {
+    fn args(&self, f: &SegmentFiles) -> Vec<String> {
         let c = &self.cfg;
         let mut a: Vec<String> = vec!["-hide_banner".into(), "-loglevel".into(), "warning".into(), "-y".into()];
         let s = |v: &str| v.to_string();
         let sck = c.backend == Backend::ScreenCaptureKit;
-        let itsoffset = format!("{}.{:06}", t0_us / 1_000_000, t0_us % 1_000_000);
+        // FIFO tracks count from pts 0 at the helper's start time, pts_epoch_us.
+        // ffmpeg 9.1 applied -itsoffset to the rawvideo input but not to s16le.
         let sck_pcm = |fifo: PathBuf| {
-            vec![s("-f"), s("s16le"), s("-sample_rate"), s("48000"), s("-ch_layout"), s("mono"), s("-itsoffset"), itsoffset.clone(),
-                s("-i"), fifo.to_string_lossy().into_owned()]
+            vec![s("-f"), s("s16le"), s("-sample_rate"), s("48000"), s("-ch_layout"), s("mono"), s("-i"), fifo.to_string_lossy().into_owned()]
         };
         // ffmpeg 9 accepts -thread_queue_size only on outputs, so the FIFO inputs go without it.
         let queue = |a: &mut Vec<String>| {
@@ -316,7 +321,7 @@ impl FfmpegCapture {
             a.extend([
                 s("-f"), s("rawvideo"), s("-pixel_format"), s("nv12"),
                 s("-video_size"), format!("{}x{}", c.width, c.height), s("-framerate"), c.fps.to_string(),
-                s("-itsoffset"), itsoffset.clone(), s("-i"), sck_fifo(f, "video").to_string_lossy().into_owned(),
+                s("-i"), sck_fifo(f, "video").to_string_lossy().into_owned(),
             ]);
         } else {
             a.extend([
@@ -326,6 +331,8 @@ impl FfmpegCapture {
             ]);
         }
         let mic_input = match &c.fake_mic {
+            // The fake mic player starts with the helper, so its samples count from the same pts 0.
+            Some(_) if sck => sck_pcm(fake_mic_fifo(f)),
             Some(_) => vec![s("-f"), s("s16le"), s("-sample_rate"), s("48000"), s("-ch_layout"), s("mono"), s("-use_wallclock_as_timestamps"), s("1"),
                 s("-i"), fake_mic_fifo(f).to_string_lossy().into_owned()],
             None if sck => sck_pcm(sck_fifo(f, "mic")),
@@ -369,10 +376,15 @@ impl FfmpegCapture {
 }
 
 impl Capture for FfmpegCapture {
-    fn start_segment(&mut self, files: &SegmentFiles) -> Result<()> {
+    fn start_segment(&mut self, files: &mut SegmentFiles) -> Result<()> {
         if self.child.is_some() {
             bail!("a capture segment is already running");
         }
+        let t0 = wall_us();
+        if self.cfg.backend == Backend::ScreenCaptureKit {
+            files.pts_epoch_us = t0;
+        }
+        let files = &*files;
         if let Some(file) = &self.cfg.fake_mic {
             let fifo = fake_mic_fifo(files);
             let _ = std::fs::remove_file(&fifo);
@@ -392,7 +404,6 @@ impl Capture for FfmpegCapture {
                 .context("start the AGENTREC_FAKE_MIC player")?;
             self.fake_mic_player = Some((player, Instant::now()));
         }
-        let t0 = wall_us();
         let sck_tracks: Vec<(&str, PathBuf)> = match self.cfg.backend {
             Backend::X11 => vec![],
             Backend::ScreenCaptureKit => {
@@ -413,7 +424,7 @@ impl Capture for FfmpegCapture {
         }
         let log = std::fs::OpenOptions::new().create(true).append(true).open(&self.log)?;
         let child = Command::new("ffmpeg")
-            .args(self.args(files, t0))
+            .args(self.args(files))
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(log.try_clone()?)
@@ -582,7 +593,7 @@ mod tests {
     #[test]
     fn x11_ffmpeg_arguments_are_unchanged() {
         let f = SegmentFiles::in_dir(Path::new("/w"), 1, true);
-        let got = FfmpegCapture::new(cfg(Backend::X11, true), "/w/log".into()).args(&f, 0).join(" ");
+        let got = FfmpegCapture::new(cfg(Backend::X11, true), "/w/log".into()).args(&f).join(" ");
         assert_eq!(
             got,
             "-hide_banner -loglevel warning -y -thread_queue_size 1024 -f x11grab -framerate 30 -video_size 1920x1200 -draw_mouse 1 -i :12+0,0 \
@@ -595,12 +606,12 @@ mod tests {
     }
 
     #[test]
-    fn screencapturekit_tracks_start_at_the_helper_start_time() {
+    fn screencapturekit_reads_three_fifos_from_pts_zero() {
         let f = SegmentFiles::in_dir(Path::new("/w"), 2, true);
-        let a = FfmpegCapture::new(cfg(Backend::ScreenCaptureKit, true), "/w/log".into()).args(&f, 1_765_000_000_123_456);
+        let a = FfmpegCapture::new(cfg(Backend::ScreenCaptureKit, true), "/w/log".into()).args(&f);
         let inputs: Vec<&str> = a.windows(2).filter(|w| w[0] == "-i").map(|w| w[1].as_str()).collect();
         assert_eq!(inputs, ["/w/seg-002.video.fifo", "/w/seg-002.mic.fifo", "/w/seg-002.system.fifo"]);
-        assert_eq!(a.iter().filter(|v| *v == "1765000000.123456").count(), 3);
+        assert!(!a.iter().any(|v| v == "-itsoffset" || v == "-use_wallclock_as_timestamps"), "tracks count from pts 0");
         assert!(a.windows(2).any(|w| w[0] == "-pixel_format" && w[1] == "nv12"));
         assert!(!a.iter().any(|v| v == "-thread_queue_size"), "ffmpeg 9 rejects -thread_queue_size on inputs");
         assert!(a.ends_with(&["/w/live-system-002.raw".to_string()]));

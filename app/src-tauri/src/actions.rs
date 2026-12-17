@@ -307,9 +307,9 @@ fn mark_ms(r: &Recording, wall: u64) -> u64 {
 fn start_segment(rec: &mut Recording) -> Result<()> {
     let idx = rec.session.segments.len() + 1;
     rec.last_call_sound_us = wall_us();
-    let files = SegmentFiles::in_dir(&rec.session.work_dir, idx, rec.session.cfg.system.is_some());
+    let mut files = SegmentFiles::in_dir(&rec.session.work_dir, idx, rec.session.cfg.system.is_some());
     let spawn = wall_us();
-    rec.capture.start_segment(&files)?;
+    rec.capture.start_segment(&mut files)?;
     {
         let mut src = rec.live_src.lock().unwrap();
         src.mic = Some(files.live_mic.clone());

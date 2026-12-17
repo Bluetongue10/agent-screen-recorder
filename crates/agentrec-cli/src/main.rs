@@ -196,10 +196,10 @@ fn cmd_record(seconds: u64, meeting: bool, demo_annotations: bool, capture_only:
     let title = format!("{} from the CLI", if meeting { "Meeting" } else { "Walkthrough" });
     let mut session = RecordingSession { id, title, mode, created_at, local_stamp, cfg: cfg.clone(), work_dir: work_dir.clone(), segments: vec![], annotations: vec![] };
     let mut capture = FfmpegCapture::new(cfg.clone(), work_dir.join("ffmpeg.log"));
-    let files = SegmentFiles::in_dir(&work_dir, 1, cfg.system.is_some());
+    let mut files = SegmentFiles::in_dir(&work_dir, 1, cfg.system.is_some());
     eprintln!("recording {} at {}x{} for {seconds} s ({})", cfg.source_name(), cfg.width, cfg.height, cfg.backend.label());
     let spawn = wall_us();
-    capture.start_segment(&files)?;
+    capture.start_segment(&mut files)?;
     std::thread::sleep(Duration::from_millis(seconds * 500));
     if demo_annotations {
         let (w, h) = (cfg.width as i64, cfg.height as i64);
@@ -220,7 +220,8 @@ fn cmd_record(seconds: u64, meeting: bool, demo_annotations: bool, capture_only:
     session.save()?;
     for (name, stream) in [("video", "v:0"), ("mic", "a:0"), ("system", "a:1")] {
         if let Some((first, last)) = ffmpeg::stream_span(&files.video, stream)? {
-            eprintln!("{name}: starts {:+.3} s from start, spans {:.3} s of {:.3} s", first - spawn as f64 / 1e6, last - first, (stop - spawn) as f64 / 1e6);
+            let first_wall = first + files.pts_epoch_us as f64 / 1e6;
+            eprintln!("{name}: starts {:+.3} s from start, spans {:.3} s of {:.3} s", first_wall - spawn as f64 / 1e6, last - first, (stop - spawn) as f64 / 1e6);
         }
     }
     for raw in [Some(&files.live_mic), files.live_system.as_ref()].into_iter().flatten() {
