@@ -4,11 +4,6 @@ use objc2::msg_send;
 use objc2::runtime::{AnyObject, Bool};
 use tauri::WebviewWindow;
 
-/// NSScreenSaverWindowLevel: above the menu bar, the Dock and full-screen apps.
-pub const DRAW_LEVEL: isize = 1000;
-/// The capsule and transcript stay clickable above the draw surface.
-pub const FLOAT_LEVEL: isize = 1001;
-
 /// Keep `w` on every Space, beside full-screen apps, out of Cmd-Tab, at `level`.
 pub fn float_everywhere(w: &WebviewWindow, level: isize) {
     let win = w.clone();

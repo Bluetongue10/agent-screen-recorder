@@ -68,7 +68,9 @@ fn float(w: &tauri::WebviewWindow, level: isize) {
 #[cfg(not(target_os = "macos"))]
 fn float(_: &tauri::WebviewWindow, _: isize) {}
 
+/// NSScreenSaverWindowLevel: above the menu bar, the Dock and full-screen apps.
 const DRAW_LEVEL: isize = 1000;
+/// The capsule and transcript stay clickable above the draw surface.
 const FLOAT_LEVEL: isize = 1001;
 
 fn ensure_capsule(app: &AppHandle) {
