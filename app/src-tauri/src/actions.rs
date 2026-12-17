@@ -320,7 +320,7 @@ fn open_draw(app: &AppHandle, c: &mut Core) -> Result<()> {
         "-f", "x11grab", "-video_size", &format!("{}x{}", d.width, d.height), "-i", &format!("{}+0,0", d.display),
         "-frames:v", "1", "-update", "1", &shot.to_string_lossy(),
     ])?;
-    let url = format!("draw.html?shot={}", urlenc(&asset_url(app, &shot)));
+    let url = format!("draw.html?shot={}", urlenc(&shot.to_string_lossy()));
     let w = WebviewWindowBuilder::new(app, "draw", WebviewUrl::App(url.into()))
         .title("agentrec draw")
         .inner_size(d.width as f64, d.height as f64)
@@ -343,11 +343,6 @@ fn urlenc(s: &str) -> String {
     s.bytes()
         .map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
         .collect()
-}
-
-fn asset_url(_app: &AppHandle, path: &std::path::Path) -> String {
-    let p = path.to_string_lossy();
-    format!("asset://localhost/{}", urlenc(&p))
 }
 
 /// Freeze-and-mark: leaving draw mode clears the marks, and `t_cleared` records it.

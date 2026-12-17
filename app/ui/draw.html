@@ -6,12 +6,12 @@
 <link rel="stylesheet" href="system.css">
 <style>
 	html, body { background: #000; }
-	body { position: relative; width: 1920px; height: 1200px; cursor: crosshair; user-select: none; }
-	#shot { position: absolute; left: 0; top: 0; image-rendering: pixelated; pointer-events: none; }
-	#ink { position: absolute; left: 0; top: 0; }
+	body { position: relative; width: 100%; height: 100%; cursor: crosshair; user-select: none; }
+	#shot { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; }
+	#ink { position: absolute; inset: 0; width: 100%; height: 100%; }
 	.frame { position: absolute; inset: 0; box-shadow: inset 0 0 0 3px var(--rec); pointer-events: none; }
 
-	.notice { position: absolute; right: 24px; top: 24px; width: 420px; }
+	.notice { pointer-events: none; position: absolute; right: 24px; top: 24px; width: 420px; }
 	.notice .titlebar { gap: 8px; padding: 0 6px 0 8px; }
 	.notice .titlebar .ctl i { width: 10px; height: 10px; }
 	.notice .body { font-size: 11.5px; }
@@ -36,7 +36,7 @@
 </head>
 <body tabindex="-1">
 <img id="shot" alt="">
-<canvas id="ink" width="1920" height="1200"></canvas>
+<canvas id="ink"></canvas>
 <div class="frame"></div>
 <div class="size" id="size"></div>
 

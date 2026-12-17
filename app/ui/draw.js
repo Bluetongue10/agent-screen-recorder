@@ -1,4 +1,4 @@
-import { invoke, isMock } from "./api.js";
+import { invoke, isMock, mediaUrl } from "./api.js";
 
 const COLORS = ["#FF514D", "#FFC53D", "#22B8F0"];
 const INK_WIDTH = { pen: 4, highlighter: 12 };
@@ -17,8 +17,22 @@ let drag = null;
 let pointer = [0, 0];
 
 const shot = new URLSearchParams(location.search).get("shot");
-if (shot) shotImg.src = shot;
-else document.body.classList.add("dotgrid");
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+if (shot) {
+	shotImg.onload = () => {
+		canvas.width = shotImg.naturalWidth;
+		canvas.height = shotImg.naturalHeight;
+		render();
+	};
+	shotImg.src = mediaUrl(shot);
+} else document.body.classList.add("dotgrid");
+
+function position(e) {
+	const x = Math.round(e.clientX * canvas.width / canvas.clientWidth);
+	const y = Math.round(e.clientY * canvas.height / canvas.clientHeight);
+	return [Math.min(canvas.width - 1, Math.max(0, x)), Math.min(canvas.height - 1, Math.max(0, y))];
+}
 
 function bboxOf(xs, ys) {
 	const x0 = Math.round(Math.min(...xs)), y0 = Math.round(Math.min(...ys));
@@ -133,19 +147,19 @@ function showSize(bbox) {
 	const [x, y, w, h] = bbox;
 	sizeTag.textContent = `${w} × ${h}`;
 	sizeTag.style.display = "block";
-	sizeTag.style.left = `${x + w + 6}px`;
-	sizeTag.style.top = `${y + h + 6}px`;
+	sizeTag.style.left = `${(x + w) * canvas.clientWidth / canvas.width + 6}px`;
+	sizeTag.style.top = `${(y + h) * canvas.clientHeight / canvas.height + 6}px`;
 }
 
 canvas.addEventListener("pointerdown", (e) => {
 	if (e.button !== 0) return;
 	canvas.setPointerCapture?.(e.pointerId);
-	const start = [Math.round(e.clientX), Math.round(e.clientY)];
+	const start = position(e);
 	drag = { tool: ui.tool, color: ui.color, spotShape: ui.spotShape, start, t0: performance.now(), points: [[0, 0, 0]] };
 });
 
 canvas.addEventListener("pointermove", (e) => {
-	pointer = [Math.round(e.clientX), Math.round(e.clientY)];
+	pointer = position(e);
 	if (!drag) return;
 	const now = performance.now();
 	const [x, y] = pointer;
@@ -166,7 +180,7 @@ function finish(e) {
 	const d = drag;
 	drag = null;
 	sizeTag.style.display = "none";
-	const x = Math.round(e.clientX), y = Math.round(e.clientY);
+	const [x, y] = position(e);
 	const ann = annFromDrag(d, x, y, performance.now());
 	const [, , w, h] = ann.bbox;
 	if (Math.max(w, h) < MIN_DRAG) { render(); return; }
@@ -202,8 +216,8 @@ function markHere() {
 	const pin = document.createElement("div");
 	pin.className = "pin";
 	pin.innerHTML = `<span class="i i-flag"></span>mark`;
-	pin.style.left = `${at[0]}px`;
-	pin.style.top = `${at[1]}px`;
+	pin.style.left = `${at[0] * canvas.clientWidth / canvas.width}px`;
+	pin.style.top = `${at[1] * canvas.clientHeight / canvas.height}px`;
 	document.body.appendChild(pin);
 	setTimeout(() => pin.remove(), 1600);
 }
