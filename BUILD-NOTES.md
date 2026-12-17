@@ -1,22 +1,28 @@
 # agentrec first build: notes for review
 
-Thursday 17 Dec 2026, updated 10:40 AEDT.
+Thursday 17 Dec 2026, updated after the Astra review.
 
-- **Checkout:** `/workspace/repos/agent-screen-recorder-wt/build`
-- **Branch:** `build/overnight-linux`. Committed locally only. Nothing pushed, nothing on `main`.
-- **Target:** Linux X11 on this machine (`DISPLAY=:12`, xfwm4, no compositor, PulseAudio null devices).
+The Linux X11 build is on `build/overnight-linux` in `/workspace/repos/agent-screen-recorder-wt/build`.
+
+## Astra review, 17 Dec
+
+- **Goal.** Record the entire display, voice and drawings during walkthroughs and meetings. Check that another person can replay the recording, inspect each mark and give the bundle to an agent. Evidence is under `build-review/astra/`. The offline comparison is `reports/build.html`.
+- **Test setup.** I used the release Tauri app on X11 display `:12` with xfwm4 and no compositor. I drove shortcuts and pointer drags with xdotool and captured the screen with ffmpeg x11grab. The default mic is silent. The voice tests used `fixtures/audio/narration.wav` as the microphone. The call played through PulseAudio with `scripts/play-fixture-call.sh`.
+- **Capture.** The Space shortcut started the countdown and stopped recording. I paused and resumed once in each test. Video duration matched elapsed time from the first frame minus pauses within the 100 ms limit. Walkthrough recorded 23.168 s (17 ms difference), with 56 mic words. Meeting with narration recorded 33.100 s (13 ms difference), with 53 mic words and 64 CALL words. Meeting with a silent mic recorded 33.249 s (9 ms difference), with 0 mic words and 64 CALL words. After resume, every line on the silent-mic overlay still read CALL. In a separate Walkthrough, I cancelled the countdown with Escape, started again and switched on live YOU captions with Ctrl+Alt+Shift+T.
+- **Drawing.** The old full-screen window showed a black background. It now loads the captured PNG through the local media server and maps pointer positions to the image pixels. I drew a 212×48 box at (400,300), an arrow from (900,700) to (1100,500), a pen stroke from (4,4), a highlighter, a 500×300 spotlight, and a 240 px square ending at the lower right. I cleared and restored them, marked (1300,420), then pressed Escape and added a second mark. Frame 2 shows all six drawings in each bundle. The two mark frames landed at 12436 and 14797 ms in Walkthrough and 11680 and 13954 ms in the narrated Meeting.
+- **Audio and live text.** The live pass now decodes each input separately. It uses 3.6 s windows, checks every 750 ms when CPU time permits, and requires two passes to agree. Draft text now appears separately from committed text. This departs from the spec's mixed six-second pass because per-word volume comparisons broke down during overlap. The simulated microphone now delivers silence in real time when the file ends. The raw PCM outputs keep the original start time and advance by sample count.
+- **Latency.** Across five stall-free Meeting runs with the revised decoder, the median per run ranged from 1.764 to 2.372 s against the 3 s target. The 90th percentile ranged from 2.929 to 3.414 s. The longest sample took 4.534 s. The five logs contain 377 committed words. Three earlier runs contribute timing data only. The last two used the final build. The log uses the lower middle word for even sample counts. The metric estimates word end to decoder commit from PCM position and inference time. It excludes device buffering and screen paint. The two-pass rule and CPU inference set the delay. During one overlapping run the app used about 3.3 cores and ffmpeg about 0.4 of eight cores. These are fixture results, with no claim about a different CPU.
+- **Old outlier.** The original log ends with three large values, 64,614, 63,974 and 63,654 ms. The recording lasted 29.483 s. The latency file appeared 61.546 s after stop. The old decoder counted work that finished after the overlay closed. The new code discards results after stop or a segment change. A stall is consistent with that timing. The evidence cannot identify the cause of the stall. See `outlier.txt`.
+- **Control panel.** GTK published a 200 px minimum and maximum when resizing was disabled. Explicit matching size hints now give a 760×64 capsule and 960×120 caption window. Keyboard focus during countdown lets Escape cancel and leaves Escape available for drawing. The transcriber status comes from recorder events. Live and system audio switches control the actual inputs. The Transcript card holds the layout switch. This build has no separate Settings window.
+- **Review.** I played both recorded videos with captions, selected Annotations and Frames, and used Copy for agent. The clipboard contained the Claude Code prompt and each bundle's absolute README path. See `solo-copy.txt` and `duplex-copy.txt`. Clicking a frame pauses there. Overlapping speech no longer duplicates annotation tags. Timing before a pause stays fixed on resume. The error dialog distinguishes restarting a capture from rerunning saved processing.
+- **Visual comparison.** I compared the actual windows to mockups A to E and the Jev and Treg references. The app uses the supplied JT-1 artwork, including its recording animation, and the desktop icon set. The header controls, font sizes, meters, tool icons, captions and annotation chips now follow the shared styles. Setup reflows at 960×640. The X11 overlays stay opaque on this desktop. Mockup F describes future integrations.
+- **Verification.** All 19 tests passed under `cargo test --release --workspace`. The release build at `0668935` passed all three end-to-end checks on repeat. Each bundle passed `agentrec validate` with eight annotations and four frames. The logs and captures are in `solo/`, `duplex/` and `silent/` under the evidence directory. Recordings used temporary libraries under `/tmp/astra/`. Regenerate the offline report with `python3 scripts/make-report.py`. The decision log is `build-review/astra/decisions.tsv`.
 
 ## Summary
 
-A real recording now goes from the Space chord to a finished, validated bundle in Review, in both Walkthrough and Meeting mode. The drawn box, the arrow and the pointer mark reach `manifest.json` at the exact pixels they were drawn. Review plays the recorded video with captions.
+Walkthrough and Meeting both record the whole 1920×1200 display on this machine. Review plays the resulting video with captions through the local media server. The fixture mic feeds ffmpeg in real time, and processing trims audio by sample count to match the video.
 
-Three bugs blocked this at 08:30, and all three are fixed:
-
-- **The fake mic flooded capture.** `AGENTREC_FAKE_MIC` used to dump the whole file in the first instant, which starved ffmpeg. It is now paced in real time through a FIFO and needs no PulseAudio module.
-- **Audio could run longer than the video.** Each segment's audio was trimmed by jittery timestamps. It is now trimmed by sample count, so tracks match the video length exactly.
-- **WebKitGTK could not play video through Tauri's asset scheme.** Review now loads video and captions from a token-protected HTTP server on 127.0.0.1.
-
-**This test machine stalls.** The VM freezes for 45 s to 8 minutes at a time, and `dmesg` shows `virtio_balloon: Out of puff!`. During a freeze nothing runs, including the test script's own `sleep`. Most end-to-end runs today hit at least one freeze. The app recorded every freeze faithfully: the video holds the last frame and still matches the wall clock within 15 ms. But transcripts from stalled runs are worse, because the narration is cut around the freeze. The evidence script now reports stalls, so a reader can tell a clean run from a stalled one.
+The table below retains earlier fixture and import results. The new release runs supersede the earlier capture, drawing and live transcript results.
 
 ## How to run it
 
@@ -25,23 +31,23 @@ cd /workspace/repos/agent-screen-recorder-wt/build
 ./scripts/run-linux.sh
 ```
 
-The script builds the release binaries on first run, which takes about 2 minutes. It links `agentrec` into `~/.local/bin` and copies the two fixture bundles into `~/Recordings/agentrec`. Then it opens the panel on `$DISPLAY` (default `:12`). The Parakeet model (740 MB) is already in `~/.local/share/agentrec/models/`. Nothing goes over the network, and bundles stay in `~/Recordings/agentrec`.
+The script builds the release binaries on first run, which takes about 2 minutes. It links `agentrec` into `~/.local/bin` and copies the two fixture bundles into `~/Recordings/agentrec`. Then it opens the panel on `$DISPLAY` (default `:12`). The Parakeet model (740 MB) is already in `~/.local/share/agentrec/models/`. Recording and transcription run locally. Bundles stay in `~/Recordings/agentrec`.
 
 - `AGENTREC_FAKE_MIC=fixtures/audio/narration.wav ./scripts/run-linux.sh` uses the narration as the mic, paced in real time. This machine's real mic is a silent null source.
 - `./scripts/play-fixture-call.sh` plays the two-voice call into `speakers`, as a meeting app would. Run it in a second terminal for Meeting mode.
 
-Things to try:
+### Things to try
 
-1. **Walkthrough.** Press **Ctrl+Alt+Shift+Space**. After the countdown, press **Ctrl+Alt+Shift+D** to draw: B is box, A is arrow, P is pen, H is highlighter, S is spotlight, 1/2/3 pick a colour, Ctrl+Z undoes, C clears, M marks at the pointer, and Esc leaves draw mode. The P chord pauses and resumes, the M chord marks a moment, and the Space chord stops. Processing takes a few seconds, then Review opens.
+1. **Walkthrough.** Press **Ctrl+Alt+Shift+Space**. After the countdown, press **Ctrl+Alt+Shift+D** to draw. B is box, A is arrow, P is pen, H is highlighter, S is spotlight, 1/2/3 pick a colour, Ctrl+Z undoes, C clears, M marks at the pointer, and Esc leaves draw mode. The P chord pauses and resumes, the M chord marks a moment, and the Space chord stops. Processing takes a few seconds, then Review opens.
 2. **Meeting.** Pick the Meeting card, start, and run `./scripts/play-fixture-call.sh`. CALL lines appear in the overlay on the right within a few seconds.
-3. **Review.** Play the video with captions. Click transcript rows to seek, and use the timeline and tabs. Then use **Copy for agent** and run `xclip -o`.
-4. **CLI:**
+3. **Review.** Play the video with captions. Click transcript rows to seek, and use the timeline and tabs. Then use **Copy for agent** and run `xclip -selection clipboard -o`.
+4. **CLI**
    - `agentrec validate ~/Recordings/agentrec/<bundle>`
    - `agentrec process ~/Recordings/agentrec/.work/<id>` reruns processing on a kept capture.
    - `agentrec import fixtures/video/demo.mp4 --transcript fixtures/transcripts/demo.srt`
    - `agentrec attach <bundle> fixtures/transcripts/call-2spk.zoom.vtt`
    - `agentrec toggle|draw|pause|mark|overlay|panel`
-5. **Automated end-to-end check.** Each of these launches the app itself and writes `build-review/e2e-<mode>-evidence.txt`:
+5. **Automated end-to-end check.** Close any running agentrec window and quit the app first. Each check launches its own app and writes `build-review/e2e-<mode>-evidence.txt`.
    - `scripts/check-e2e.sh walkthrough`
    - `scripts/check-e2e.sh meeting`
    - `AGENTREC_FAKE_MIC= scripts/check-e2e.sh meeting`, which plays the call only, with the real silent mic
@@ -52,24 +58,23 @@ Things to try:
 |---|---|---|
 | B1 Core types, generated schema, validate, README writer, fixture bundles | **Pass** | `cargo test -p agentrec-core -p agentrec-cli`: 14 passed. `agentrec validate` passes `fixtures/bundles/walkthrough.agentrec` (5 annotations, 6 frames, 58 words) and `meeting.agentrec` (4 annotations, 5 frames, 55 words). A deliberately broken copy exits 1 with 4 errors. See `build-review/b1-b2-evidence.txt` |
 | B2 Importers, alignment, captions, import, attach | **Pass, with one caveat** | Golden tests for Zoom VTT, Teams VTT, SRT and timestamped text. Alignment finds +1820 ms for the three cue formats and +1760 ms for timestamped text, against a known +1800 ms. `agentrec import fixtures/video/demo.mp4 --transcript fixtures/transcripts/demo.srt` makes a bundle that validates. `agentrec attach` with the Zoom VTT names Priya and Sam. The caveat is that alignment adds a fixed 200 ms lead correction (`ONDEVICE_WORD_LEAD_MS`), because Parakeet's word starts run about 220 ms early on this espeak fixture. It is fitted to one synthetic fixture |
-| B3 Control panel: Idle, Library, Processing, Review, Copy for agent | **Pass** | The real Tauri app on `:12`: `build-review/app-idle.png` (next to `mockup-a-idle.png`), `app-review-meeting.png`, `app-review-copied.png`. After clicking Copy for agent, `xclip -o` printed the `claude "Read …/README.md first. …"` prompt (`build-review/b3-evidence.txt`). Mock renders of every state: `build-review/ui-mock-*.png` |
-| B4 Recording: separate tracks, countdown, pause/resume, stop | **Pass** | Every end-to-end run since 09:50 made a bundle. For the clean call-only Meeting run (10:23, no stalls): video stream 29.483 s against wall clock minus pauses 29.488 s, a 5 ms difference against a 100 ms limit. `system.wav` averages −21.9 dB with the fixture call playing. Separate `audio/mic.wav` and `audio/system.wav`, and video.mp4 has H.264, AAC and a mov_text track. The pause is recorded in `manifest.pauses`. Countdown: `e2e-*-countdown.png`. See `build-review/e2e-meeting-evidence.txt` |
-| B5 Final transcription, merge/dedupe, frames, full bundle in Review | **Pass** | Every recorded bundle passes `agentrec validate`. Walkthrough at 09:52, with no stall: 55 mic words, WER 6.9% against `narration.txt`. Runs with a VM stall scored 18% to 31%, because the narration is cut around the freeze. Call-only Meeting: 58 CALL words, speakers `you` and `call`. Every annotation and mark is in a key frame, and there is a contact sheet. Review of a recorded bundle: `e2e-bundle-review.png`, `e2e-meeting-review.png` |
-| B6 Draw mode: freeze-and-mark, tools, colours, undo, clear, marks | **Pass** | `xdotool` drew in the freeze-and-mark window. `manifest.json` has box `bbox [400,300,212,48]` (expected exactly that), arrow `from [900,700] to [1100,500]`, and a pointer mark `at [1300,420]`, all exact. The same results held in every run since 09:50, in both modes. `t_cleared` is set when draw mode ends. `e2e-*-draw.png` |
-| B7 Meeting mode: live pass, overlay, meters, "No call audio" | **Pass, latency over target** | With the call playing, CALL lines appear in the overlay, with draft words dimmed and marks inline (`e2e-meeting-call.png`). Measured speech-to-commit latency, call-only run: 45 words, median 3653 ms, p90 5688 ms. That is over the 3 s target, and one 64.6 s outlier sample needs a look. The "No call audio" chip appeared when the call had ended (`e2e-meeting-call-overlap.png`) |
+| B3 Control panel: Idle, Library, Processing, Review, Copy for agent | **Pass** | See the before and after captures in `build-review/astra/`. The clipboard matched the selected bundle after playback in each mode. |
+| B4 Recording: separate tracks, countdown, pause/resume, stop | **Pass** | Walkthrough recorded 23.168 s (17 ms difference), with 56 mic words. Meeting with narration recorded 33.100 s (13 ms difference), with 53 mic words and 64 CALL words. Meeting with a silent mic recorded 33.249 s (9 ms difference), with 0 mic words and 64 CALL words. |
+| B5 Final transcription, merge/dedupe, frames, full bundle in Review | **Pass** | Three validated bundles with captions, separate Meeting tracks, marks and a contact sheet. See the release run logs in `build-review/astra/`. |
+| B6 Draw mode: freeze-and-mark, tools, colours, undo, clear, marks | **Pass** | The draw surface began at (0,0) and covered 1920×1200. The end-to-end checks verified all six drawing positions, clear times, both marks and the matching frames. |
+| B7 Meeting mode: live pass, overlay, meters, "No call audio" | **Median met target** | Across five stall-free Meeting runs with the revised decoder, the median per run ranged from 1.764 to 2.372 s against the 3 s target. The 90th percentile ranged from 2.929 to 3.414 s. The longest sample took 4.534 s. The five logs contain 377 committed words. Three earlier runs contribute timing data only. The last two used the final build. See `duplex/e2e-meeting-active.png` and `silent/e2e-meeting-resume.png` in the review directory. |
 | B8 Global shortcuts (XGrabKey) and CLI control over a socket | **Pass** | `xdotool key ctrl+alt+shift+space` started a recording in all three runs, and stopped it in the final run. `agentrec panel`, `agentrec mark` and `agentrec pause` answered `ok` over the socket |
-| B9 These notes | Done | This file, and `reports/build.html` |
+| B9 These notes | **Pass** | This file and the offline report at `reports/build.html`. |
 
 ## What does not work, or was not checked
 
-- **Live speaker attribution is per word, by loudness.** When narration and the call overlap, the live overlay mixes YOU and CALL word by word (`e2e-meeting-call-overlap.png`). Right after a resume, one CALL line was labelled YOU even with a silent mic. The final transcript is not affected, because it transcribes `mic.wav` and `system.wav` separately.
-- **Live latency** has a median of 3.6 s against a 3 s target, and one 64.6 s outlier sample, not yet explained.
-- **The capsule window is taller than designed.** It is 760x200 instead of 64 px high, because xfwm4 ignores the size limits. The controls are correct, with black space below them.
-- **The panel header keeps saying "transcriber loading"** after the model has loaded. It reads setup once when the page loads. Processing works regardless.
-- **The VM freezes.** Several runs include multi-minute stalls (see Summary). Durations stay consistent across a stall, but a real user's laptop suspending mid-recording would also leave a long held frame. Pausing on suspend is not built.
-- **Not built:** the processing queue (you can't start while one processes), Window and Region capture, the tray item, the consent reminder, and shortcut rebinding. Retry reruns all processing from `session.json`, rather than resuming from the failed step.
-- **Temporary first-build shortcuts, marked in code:** ffmpeg subprocess capture (`crates/agentrec-media/src/capture.rs`), freeze-and-mark on opaque windows, `WEBKIT_DISABLE_DMABUF_RENDERER=1`, and the local media server (`app/src-tauri/src/media.rs`).
-- **Changes from the spec:** the UI is plain JavaScript modules, not TypeScript. The recorder state machine is in `crates/agentrec-media/src/recorder.rs`, not in `agentrec-core`. Alignment adds a 200 ms lead correction fitted to the espeak fixture (B2).
+- **Live speech remains provisional.** Some words take over three seconds to commit and some are missing or misheard. Review uses a fresh transcription after stop. The latency JSON files record committed words only.
+- **Hardware coverage.** The tests used a file and a silent PulseAudio source. They do not establish microphone quality, acoustic echo behaviour, multi-display mapping or Wayland support.
+- **The VM interrupted Walkthrough and Meeting checks.** At 12:28 the kernel reported three `virtio_balloon` failures. The journal watchdog failed at 12:43. More balloon errors accompanied a second interruption during Meeting. See `build-review/astra/interrupted-run.txt`. I excluded these runs and repeated both. None of the final three logs show clock jumps or frame stalls. A silent-mic check also took 127 s between stop and completion, including a gap in VM activity and a systemd-logind crash. I excluded that run and another with a 947 s clock jump, then repeated the test. Recording across suspend can leave a long held frame.
+- **X11 capture.** The image freezes while drawing. The desktop recording includes visible controls and the transcript overlay. The manifest reports `overlay: burned`.
+- **Pending features** include the processing queue, Window and Region capture, the tray item, the consent reminder and shortcut rebinding. Retry runs processing again from `session.json` when a saved capture exists.
+- **First build choices** include ffmpeg subprocess capture, opaque floating windows, `WEBKIT_DISABLE_DMABUF_RENDERER=1` and a local media server.
+- **Other differences from the spec.** The UI uses JavaScript modules. The recorder state machine lives in `crates/agentrec-media/src/recorder.rs`. Alignment includes a 200 ms lead correction fitted to the espeak fixture (B2).
 
 ## Layout
 
