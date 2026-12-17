@@ -1,6 +1,6 @@
 # agentrec product spec and control panel
 
-16 Dec 2026. Branch `spec/control-panel-meetings`, based on `plan/initial` at f5434d1. This is a spec plus mockups, with no app code. `PLAN.md` holds the research and architecture. This spec decides what the product does, what it looks like, and what the first build contains. Where the two disagree, this spec wins. [Where this spec changes PLAN.md](#where-this-spec-changes-planmd) lists the differences.
+16 Dec 2026, updated 17 Dec 2026 with Kaito's notification and integration requirements. Branch `spec/control-panel-meetings`, based on `plan/initial` at f5434d1. This is a spec plus mockups, with no app code. `PLAN.md` holds the research and architecture. This spec decides what the product does, what it looks like, and what the first build contains. Where the two disagree, this spec wins. [Where this spec changes PLAN.md](#where-this-spec-changes-planmd) lists the differences.
 
 ## Summary
 
@@ -8,6 +8,9 @@
 - Meetings are a first-class mode. Meeting mode records the mic and the system audio as separate tracks. It shows a live transcript on screen, labelled YOU and CALL. After the call, you can attach the meeting app's own transcript (Zoom, Teams, VTT, SRT, timestamped text). agentrec aligns that transcript to the recording and uses its speaker names.
 - The control panel is one light window. It holds setup, the library, processing and review. While you record, a dark capsule floats on screen with the timer and controls. The drawing toolbar and the transcript overlay float beside it.
 - Global shortcuts use one chord per OS plus a letter. The chord is `⌥⇧` on macOS and `Ctrl+Alt+Shift` on Windows and Linux. Space starts and stops a recording. D toggles draw mode, P pauses, M marks a moment, T toggles the transcript overlay, and A shows the panel.
+- When processing finishes, a native OS notification says the transcript is ready. It offers Open review, Copy for agent and Send to the user's chosen app. If processing fails, the notification says so and offers Retry. An in-app toast covers systems where notifications are off or unavailable.
+- The user picks which LLM apps agentrec integrates with: Claude Code, Codex, Cursor, Claude Desktop, ChatGPT desktop, Gemini CLI, Antigravity, any MCP client, or clipboard only. The choice sets the default target for Copy for agent and the notification, and decides which MCP and skill installers run.
+- `agentrec mcp` is a local stdio MCP server with read-only tools over the library: list, fetch, transcript ranges, annotations, frames near a time, search. The CLI gets matching scriptable commands with `--json`, a `watch` stream, and `agentrec integrate <app>`. Nothing listens on a network port and nothing is uploaded.
 - The first reviewable build targets Linux X11, because that is the machine the owner tests on. It records with ffmpeg, draws with freeze-and-mark (this desktop has no compositor), and transcribes on CPU. It also imports transcripts and has the full review and "copy for agent" flow.
 - The look is a light Treg base (off-white dot grid, Geist Pixel headlines, mono labels, mint glow, black terminal panel) with Jev chrome (black title bars, bevelled retro dialogs, dithered magenta and cyan clouds). The app mark is `design/refs/jt-1.svg`.
 
@@ -18,6 +21,7 @@
 3. Everything stays on the machine. Capture, transcription and storage are local. Nothing is uploaded.
 4. You never leave the app you are recording. Start, draw, mark, pause and stop all work from global shortcuts.
 5. One bundle format on macOS, Windows and Linux, with the same fields everywhere.
+6. The agent the user already works with can reach recordings without copy and paste, through MCP where the app supports it, and the user hears when a recording is ready.
 
 v1 leaves out cloud sharing, bots that join calls, calendar integration, video editing beyond what review needs, and summaries written by an LLM inside the app. The agent that reads the bundle does the summarising.
 
@@ -172,7 +176,7 @@ Review shows the following:
 - **Timeline.** One lane per speaker, plus lanes for annotations and frames. Click to seek.
 - **Tabs.** Transcript, Annotations and Frames, with search. Transcript rows show inline tags for the marks and drawings made during that line. Click a row to seek.
 - **Actions.** Copy path, Reveal in folder, Export captions .vtt, and Attach transcript….
-- **The "Give this to your agent" panel.** It has a target chip (Claude Code, Codex, Cursor), a task line you can edit, a preview, and **Copy for agent**.
+- **The "Give this to your agent" panel.** It has a target chip, a task line you can edit, a preview, and **Copy for agent**. The chips list the apps enabled in Settings › Integrations, and the default target is preselected.
 
 "Copy for agent" copies this prompt. Paths are absolute, and the task line defaults to "Fix the issues marked in the recording.":
 
@@ -184,7 +188,140 @@ Times are ms into video.mp4. Coordinates are pixels in the frame images.
 <task line>
 ```
 
-The target chip chooses the clipboard form. Claude Code gets `claude "<prompt>"` and Codex gets `codex "<prompt>"`, each ready to paste into a terminal in the user's repo. Cursor and other agents get the prompt text for their chat. A toast confirms the copy. The clipboard holds paths only, never media.
+The target chip chooses the clipboard form, which the [integrations registry](#llm-app-integrations) defines per app. Claude Code gets `claude "<prompt>"` and Codex gets `codex "<prompt>"`, each ready to paste into a terminal in the user's repo. Chat apps get the prompt text. Apps that cannot read local files, such as ChatGPT desktop, get the README text itself. When the target has the agentrec MCP server installed, the prompt names the recording id and the `get_recording` tool instead of a path. A toast confirms the copy. The clipboard never holds media.
+
+### Transcript-ready notification
+
+When a recording leaves Processing, agentrec tells the user. This covers Meeting, Walkthrough and Import. The notification id is the bundle id, so a retry replaces the earlier notification instead of stacking a second one.
+
+| Event | Title | Body | Actions |
+|---|---|---|---|
+| Bundle written | Transcript ready | `<title> · <duration>`, for example "Checkout sync with Priya and Sam · 23:41" | **Open review** (also the click action), **Copy for agent**, **Send to** followed by the default app's name |
+| A processing step failed | Processing failed at `<step>` | `<title> · the recording is saved` | **Retry** (also the click action), **Open** |
+
+- **Copy for agent** copies the default target's clipboard form, exactly as the Review button does.
+- **Send to** does the same copy, then brings that app to the front: `open -b` on macOS, the app's executable or AUMID on Windows, and its `.desktop` file through `gtk-launch` on Linux. For a CLI app, it opens nothing and the toast says "Paste in a terminal in your repo". agentrec never types into another app.
+- **Retry** resumes from the failed step, because the raw capture is kept. A failure never writes `manifest.json`, so agents and the MCP server never see a half-written bundle. The Library shows the recording as "needs retry".
+- Cancelled recordings send nothing.
+
+Each OS gets its own native backend:
+
+| OS | Backend | Action buttons | Needs |
+|---|---|---|---|
+| macOS | `UNUserNotificationCenter` with a category for each event, through the `objc2` bindings | Yes | A signed `.app` bundle with a bundle id. Permission is requested in onboarding. Unsigned `cargo run` builds fall back to the toast |
+| Windows | A WinRT toast through `ToastNotificationManager`. Buttons activate `agentrec://` URLs | Yes | An AppUserModelID registered by the installer's Start menu shortcut. Dev builds without it fall back to the toast |
+| Linux | `org.freedesktop.Notifications` over D-Bus through the `notify-rust` crate | Only when the server lists the `actions` capability. Otherwise only the click action is offered | A notification server, such as GNOME Shell, KDE Plasma, `xfce4-notifyd`, `dunst` or `mako` |
+
+**The in-app fallback.** agentrec uses the in-app toast and a dot on the tray icon in these cases: the OS has no notification server, the user denied permission, the OS call fails, or the panel is focused and already showing that recording. The tray menu also gains a "Transcript ready" item with the recording's title. This machine has `libnotify4` but no notification server, so it gets the fallback until `xfce4-notifyd` is installed.
+
+**Settings › Notifications** has these controls:
+
+- When a transcript is ready, notify for all recordings (default), meetings only, or never.
+- Show the title in notifications, on by default. Turn it off and the body becomes "Recording ready", so a title never shows on a lock screen.
+- Failure notifications follow the same switch. They are never sent when the switch is off, but the toast and the tray dot still appear.
+
+Every ready or failed event also goes to `agentrec watch`, so scripts get the same signal as the user.
+
+## LLM app integrations
+
+![Settings, integrations and the transcript-ready notification](design/mockups/png/f-integrations.png)
+
+Kaito asked on 17 Dec 2026 at 7:40 AM that the user can "choose which llm app to integrate with", and for "an MCP and cli tools for integration".
+
+### Where the user chooses
+
+- **First run.** After permissions, onboarding shows the integrations grid. Detected apps are ticked, and the user picks a default target. Skip leaves clipboard only.
+- **Settings › Integrations.** The same grid at any time. **Preview changes** shows each file or command the installer would touch, as a diff. **Apply** runs the installers for every ticked app.
+
+Each app card shows whether the app was detected, what agentrec installs there, and the clipboard form. Detection checks a binary on `PATH`, an app bundle or install folder, and the app's config folder. Detection only decides the starting tick. A user can tick an app agentrec did not detect.
+
+The choice is stored in `~/.config/agentrec/settings.json`, or the OS equivalent:
+
+```json
+{
+	"integrations": {
+		"enabled": ["claude-code", "codex", "cursor"],
+		"default_target": "claude-code",
+		"installed": { "claude-code": { "mcp": "user", "skill": "~/.claude/skills/agentrec/SKILL.md", "at": "2026-12-17T08:02:11Z" } }
+	},
+	"notifications": { "when": "all", "show_title": true }
+}
+```
+
+### What integration means for each app
+
+One registry in `agentrec-core` describes every app: its id, how to detect it, its MCP installer, its instruction file, and its clipboard form. The settings grid, `agentrec integrate`, Copy for agent and the notification's Send action all read it. Adding an app means adding one registry entry.
+
+| App | MCP entry | Skill or rules file | Clipboard form |
+|---|---|---|---|
+| Claude Code | `claude mcp add -s user agentrec -- <abs>/agentrec mcp` | `~/.claude/skills/agentrec/SKILL.md` | `claude "<prompt>"` |
+| Codex | `codex mcp add agentrec -- <abs>/agentrec mcp`, which writes `~/.codex/config.toml` | `~/.codex/skills/agentrec/SKILL.md` | `codex "<prompt>"`, adding `-i` for up to 4 key frames |
+| Cursor (renamed Grok Build on 2026-11-30, per PLAN.md) | `mcpServers.agentrec` in `~/.cursor/mcp.json` | `.cursor/rules/agentrec.mdc` in a repo, only with `--project <dir>` | Prompt text |
+| Claude Desktop | `mcpServers.agentrec` in `claude_desktop_config.json`, under `~/Library/Application Support/Claude/` or `%APPDATA%\Claude\` | None | Prompt text. Not offered on Linux, which has no official build |
+| ChatGPT desktop | None. Its connectors take remote servers, and agentrec does not open a network port | None | The README text inline, then Reveal frames so the user can attach images |
+| Gemini CLI | `mcpServers.agentrec` in `~/.gemini/settings.json` | A marked block in `~/.gemini/GEMINI.md` | `gemini -i "<prompt>"` |
+| Antigravity | Its MCP config file. The path is confirmed on a real install before the writer is enabled | None | Prompt text |
+| Any MCP client | Prints the stdio command and a `{"mcpServers": {...}}` snippet to copy | None | Prompt text |
+| Clipboard only | None | None | Prompt text with absolute paths |
+
+The Claude Code and Codex commands were checked against `claude mcp add --help` (Claude Code 2.1.325) and `codex mcp add --help` (codex-cli 0.177.4) on this machine. The other paths come from memory, because web search was not available for this update. B12 confirms each one on a real install. Until an app's path is confirmed, its installer prints the snippet and does not write the file.
+
+The skill file and the marked rules blocks all carry the same short text. It tells the agent that agentrec recordings exist, to call `latest_recording` or `search_transcripts` when the user mentions a recording or meeting, and to read `README.md` first when it gets a path. Without MCP, the text points at `agentrec latest --json`.
+
+### Installer rules
+
+- **Idempotent.** Running an installer twice gives the same file. It adds or updates only the `agentrec` entry and keeps every other key, comment and server. Marked text blocks sit between `<!-- agentrec:begin -->` and `<!-- agentrec:end -->`.
+- **Safe.** The first write backs the file up to `<file>.agentrec-backup`. Writes are atomic, through a temp file and a rename. A file that does not parse is left alone, and the installer reports it.
+- **Reversible.** `agentrec integrate <app> --remove` deletes only agentrec's entry and block.
+- **The app's own CLI wins.** When an app ships an `mcp add` command (Claude Code, Codex, Gemini CLI), the installer calls it. Otherwise it edits the file.
+- **Absolute paths.** Config entries name the absolute path of the installed `agentrec` binary, so they work without `PATH`.
+
+## MCP server and CLI
+
+### MCP server
+
+`agentrec mcp` speaks MCP over stdio. Each client starts its own copy, which reads the library and exits with the client. It uses the official Rust SDK (`rmcp`). It never opens a socket, never writes to a bundle, and only lists complete bundles, meaning those with a `manifest.json`. Recording ids are the manifest `id`. Every tool also accepts a folder name, a path, or `latest`.
+
+| Tool | Input | Returns |
+|---|---|---|
+| `list_recordings` | `limit` (20), `mode`, `since`, `query` | Summaries: `id`, `title`, `mode`, `created_at`, `duration_ms`, `speakers`, `marks`, `path` |
+| `latest_recording` | `mode` | The same as `get_recording` for the newest bundle |
+| `get_recording` | `id` | `manifest.json` and the `README.md` text |
+| `get_transcript` | `id`, `start_ms`, `end_ms`, `speakers[]`, `tracks[]`, `format` (`segments`, `words` or `text`) | The matching slice of `transcript.json` |
+| `get_annotations` | `id`, `kinds[]`, `start_ms`, `end_ms` | Annotations, marks included |
+| `get_frame` | `id`, then `frame_id` or `t_ms`, `clean` (false), `max_edge` (1920) | One PNG as MCP image content, plus its time, annotations and words |
+| `get_frames_near` | `id`, `t_ms`, `window_ms` (5000), `limit` (4) | Up to `limit` frames as image content |
+| `search_transcripts` | `query`, `speakers[]`, `since`, `limit` (20) | Hits: `id`, `title`, `t_ms`, `speaker`, `text` |
+
+A `t_ms` that falls between key frames returns the nearest key frame. When no key frame is within 2 s, the tool extracts the exact frame from `video.mp4` into the bundle's `.cache/`. Search scans the transcripts in order. If a library grows big enough for a scan to take over a second, the next step is an index in `~/.cache/agentrec/`.
+
+Resources expose bundle files as `agentrec://recordings/{id}/{file}`, for `manifest.json`, `README.md`, `transcript.json`, `captions.vtt`, `contact-sheet.png` and `frames/{frame}.png`. `resources/list` returns the newest 50 recordings, and a resource template covers the rest. When a new bundle appears, the server sends `notifications/resources/list_changed`. Video and audio never go over MCP. Tools return their paths.
+
+### CLI
+
+The CLI and the MCP server call the same `Library` query module, so `--json` output and tool results have the same shape. Times accept `m:ss`, `h:mm:ss` or milliseconds. Exit codes are 0 for success, 1 for not found, 2 for bad usage and 3 for an invalid bundle.
+
+| Command | Does |
+|---|---|
+| `agentrec list [--mode M] [--since 7d] [--limit N] [--json]` | Lists recordings, newest first |
+| `agentrec latest [--mode M] [--json \| --path]` | Shows the newest recording, or prints only its path |
+| `agentrec show <id> [--json]` | Prints README.md, or the manifest with `--json` |
+| `agentrec transcript <id> [--from T] [--to T] [--speaker S] [--format text\|json\|vtt\|srt]` | Prints a transcript slice |
+| `agentrec marks <id> [--kind K] [--json]` | Lists annotations and marks |
+| `agentrec frames <id> [--near T] [--window 5s] [--json]` | Prints frame paths, with times and annotations under `--json` |
+| `agentrec search <query> [--speaker S] [--json]` | Searches every transcript |
+| `agentrec export <id> --to <dir> [--zip] [--no-video] [--no-audio]` | Copies a bundle into a folder or a zip for the user to share by hand. It never uploads |
+| `agentrec watch [--json]` | Streams one line per event (`bundle_ready`, `processing_failed`, `bundle_removed`) until interrupted |
+| `agentrec integrate <app> [--dry-run] [--remove] [--project <dir>]`, or `agentrec integrate --list` | Runs one app's installer, or shows the status of every app |
+| `agentrec mcp` | Runs the MCP server on stdio |
+
+These commands sit beside the existing `record`, `import`, `attach`, `validate`, and the control commands `toggle`, `draw`, `pause`, `mark`, `overlay` and `panel`. Here is a `watch --json` line:
+
+```json
+{"event": "bundle_ready", "id": "01JFB6Q7Z8K3M2N4P5R6S7T8V9", "title": "Checkout sync with Priya and Sam", "mode": "meeting", "path": "/home/box/Recordings/agentrec/2026-12-16_2231_checkout-sync.agentrec", "at": "2026-12-16T12:58:40Z"}
+```
+
+`watch` gets bundle events from a filesystem watch on the library root. It gets failures from the running app over its local socket.
 
 ## Bundle additions for meetings
 
@@ -355,7 +492,19 @@ The target is Linux X11 on this machine, so the owner can review it in the morni
 - `scripts/play-fixture-call.sh` plays the call into `speakers`.
 - `AGENTREC_FAKE_MIC=<wav>` makes the recorder read a file instead of the mic, because this machine's mic is a null source.
 
-**Out of the overnight build.** macOS and Windows capture, overlays and hotkeys (the core and CLI compile there). Native PipeWire capture, layer-shell and Wayland portals. Signing and installers. Diarization, burned-in captions, trim and redaction. MCP and skill installers. Meeting auto-detection. Settings beyond the shortcut and overlay-layout choices.
+**Out of the overnight build.** macOS and Windows capture, overlays and hotkeys (the core and CLI compile there). Native PipeWire capture, layer-shell and Wayland portals. Signing and installers. Diarization, burned-in captions, trim and redaction. Meeting auto-detection. Settings beyond the shortcut and overlay-layout choices.
+
+### Next build increment (B10 to B14)
+
+This increment adds Kaito's 17 Dec requirements on top of B1 to B9. The CLI commands come first, because the MCP server and the installers reuse them.
+
+| # | Milestone | Check |
+|---|---|---|
+| B10 | The `Library` query module, and the CLI read commands `list`, `latest`, `show`, `transcript`, `marks`, `frames`, `search` and `export`, each with `--json` | Golden `--json` output on the two fixture bundles. A JSON Schema for each output, generated from the Rust types |
+| B11 | `agentrec mcp`, with all eight tools and the resources | An MCP client test lists tools, calls each one on the fixtures, and gets a frame back as image content. Claude Code on this machine answers "what did I mark at 23:12?" through the server |
+| B12 | The integrations registry, `agentrec integrate` for every app, the first-run step and Settings › Integrations (mockup f) | Run twice, each installer leaves byte-identical files. `--remove` restores the backup. The Claude Code and Codex installers run here against a scratch `HOME`. Each other app's path is marked confirmed or unconfirmed in `BUILD-NOTES.md` |
+| B13 | Notifications on all three OSes, the toast and tray fallback, Settings › Notifications, and `agentrec watch` | Here, with `xfce4-notifyd` running, a finished fixture recording shows "Transcript ready" with three actions. Without it, the toast and tray dot appear. A forced transcription failure shows "Processing failed at Transcribe", and Retry produces the bundle |
+| B14 | Copy for agent and Send to, driven by the registry | `xclip -o` matches the clipboard form for each enabled app |
 
 ### Run and test it on this Linux machine
 
@@ -383,6 +532,14 @@ Test the build:
 9. Run `agentrec validate ~/Recordings/agentrec/<newest>` and expect it to pass.
 10. Run `agentrec import fixtures/video/demo.mp4 --transcript fixtures/transcripts/demo.srt` and open the result in Review.
 
+To test the next increment (B10 to B14) here:
+
+1. Install a notification server and the test tool once with `sudo apt-get install -y xfce4-notifyd libnotify-bin`. Check it with `notify-send test`.
+2. Run `agentrec list --json` and `agentrec transcript latest --from 23:00 --to 23:30 --speaker priya`.
+3. Run `agentrec integrate --list`, then `agentrec integrate claude-code --dry-run`. This is a shared machine with real Claude Code and Codex configs, so apply with `HOME=$(mktemp -d)` first, or use `--remove` afterwards.
+4. Start `agentrec watch --json` in one terminal, finish a recording, and expect a notification and a `bundle_ready` line.
+5. In Claude Code with the server installed, ask "list my agentrec recordings" and "show the frames near 23:12 in the latest one".
+
 What will look different here than on a normal desktop:
 
 - Draw mode freezes the screen, because xfwm4 runs without a compositor.
@@ -406,6 +563,8 @@ To get the code there, push this branch from this machine with `git push origin 
 - **System audio and live transcription move into v1.** They were "later". The meeting requirement needs both. Final word times still come from the batch pass after stop, as PLAN.md decided.
 - **`audio.wav` becomes `audio/mic.wav` and `audio/system.wav`, and `video.ink` becomes `video.overlay`.** The bundle also gains `mode`, `captions`, `imports`, `pauses`, the `mark` kind and the transcript's `speakers` and `tracks`. All of this lands in v1.
 - **The first build captures through an ffmpeg subprocess.** It sits behind the same `Capture` trait, and native backends replace it.
+- **MCP and the skill installers move up from "later" to the next increment (B10 to B14).** PLAN.md's handoff of a folder plus Copy for agent stays the baseline. The MCP server and the CLI read the same folders.
+- **Notifications and an app choice are new.** PLAN.md had neither.
 
 ## Open questions and defaults
 
@@ -422,3 +581,7 @@ The build proceeds on each default. The owner can overrule any of them.
 9. **Meeting auto-detect**, such as suggesting Meeting mode when a call app is running. Default: later.
 10. **Product name.** `agentrec` is still a placeholder.
 11. **Platform after Linux.** Default: macOS next, per PLAN.md.
+12. **Send to an app.** Default: copy and bring the app to the front, never typing into it. Alternative: open a terminal running the CLI agent in a chosen repo.
+13. **ChatGPT desktop.** Default: clipboard only, because local MCP would need a network port. Alternative: an opt-in loopback HTTP server, which breaks "no listener".
+14. **MCP write tools**, such as renaming a recording or labelling a mark. Default: none in v1, read-only.
+15. **Notifications for imports.** Default: on, the same as recordings, because an import of a long video also takes minutes.

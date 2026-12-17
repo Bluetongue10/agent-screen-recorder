@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="mockup-size" content="1280x800">
+<title>Review after stop, with transcript, annotations and copy for agent</title>
+<link rel="stylesheet" href="system.css">
+<style>
+	.app { width: 1280px; height: 800px; display: flex; flex-direction: column; border: 0; }
+	.cols { flex: 1; display: flex; min-height: 0; }
+
+	aside { width: 248px; flex: none; background: var(--paper-2); border-right: 1px solid var(--rule); display: flex; flex-direction: column; }
+	aside .hd { display: flex; align-items: center; justify-content: space-between; padding: 18px 16px 10px; }
+	.rec-item { display: flex; gap: 10px; padding: 10px 16px; border-top: 1px solid rgba(14,16,18,.06); }
+	.rec-item .th { width: 46px; height: 30px; flex: none; border: 1px solid var(--ink); position: relative; overflow: hidden; }
+	.rec-item .th.meet { background: var(--ink-2); }
+	.rec-item .th.meet i { position: absolute; width: 12px; height: 9px; top: 4px; }
+	.rec-item .tt { font-size: 12.5px; font-weight: 550; line-height: 1.25; letter-spacing: -.005em; }
+	.rec-item .mt { font-family: var(--f-mono); font-size: 10.5px; color: var(--muted); margin-top: 3px; display: flex; gap: 6px; align-items: center; }
+	aside .foot { margin-top: auto; padding: 14px 16px 16px; border-top: 1px solid var(--rule); display: flex; flex-direction: column; gap: 10px; }
+	aside .path { font-family: var(--f-mono); font-size: 10.5px; color: var(--graphite); display: flex; gap: 6px; align-items: center; }
+	.rec-item.sel { background: #FFFFFF; box-shadow: inset 3px 0 0 var(--ink); }
+
+	main { flex: 1; position: relative; overflow: hidden; padding: 22px 28px 20px; display: flex; flex-direction: column; gap: 16px; }
+	.hdr .row { display: flex; align-items: center; gap: 8px; }
+	.hdr h1 { font-size: 30px; line-height: 1.05; letter-spacing: -.02em; margin: 10px 0 10px; }
+	.hdr .acts { margin-left: auto; display: flex; gap: 6px; }
+	.body { flex: 1; display: flex; gap: 22px; min-height: 0; }
+	.left { width: 592px; flex: none; display: flex; flex-direction: column; gap: 12px; }
+	.right { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+
+	.player { position: relative; height: 352px; border: 1px solid var(--ink); background: #E4E4DE; overflow: hidden; }
+	.page { position: absolute; left: 120px; top: 22px; width: 352px; height: 330px; background: #FFFFFF; border: 1px solid #CFCFC8; }
+	.page .top { display: flex; align-items: center; gap: 8px; padding: 12px 12px; border-bottom: 1px solid #ECECE6; }
+	.page .wm { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 5px; }
+	.page .wm::before { content: ""; width: 9px; height: 9px; background: var(--ink); }
+	.page .search { flex: 1; height: 24px; border: 1px solid #DADAD3; border-radius: 6px; font-size: 10px; color: var(--muted); display: flex; align-items: center; padding-left: 8px; }
+	.page .login { position: absolute; left: 262px; top: 12px; height: 25px; padding: 0 12px; background: var(--ink); color: #FFF; border-radius: 6px; font-size: 10.5px; font-weight: 600; display: flex; align-items: center; }
+	.page h4 { font-size: 13px; margin: 12px 12px 6px; }
+	.page .li { display: flex; align-items: center; gap: 8px; padding: 6px 12px; font-size: 10.5px; border-bottom: 1px solid #F0F0EA; }
+	.page .li i { width: 20px; height: 20px; display: block; }
+	.page .li span:last-child { margin-left: auto; font-weight: 600; }
+	.page .coupon { margin: 10px 12px; height: 26px; border: 1px solid #DADAD3; border-radius: 6px; font-size: 10.5px; display: flex; align-items: center; padding-left: 8px; }
+	.page .tot { display: flex; justify-content: space-between; margin: 4px 12px; font-size: 12px; font-weight: 700; }
+	.page .po { margin: 10px 12px; height: 28px; background: var(--ink); color: #FFF; border-radius: 6px; font-size: 11px; display: grid; place-items: center; font-weight: 600; }
+	.ink { position: absolute; border: 3px solid var(--ink-coral); border-radius: 3px; }
+	.flag { position: absolute; display: flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; background: var(--ink-coral); color: #FFF; font-family: var(--f-mono); font-size: 9.5px; }
+	.tc { position: absolute; left: 10px; top: 10px; }
+	.sub { position: absolute; left: 50%; transform: translateX(-50%); bottom: 14px; max-width: 520px; padding: 6px 12px; background: rgba(10,11,13,.88); color: #FFF; font-size: 12.5px; line-height: 1.35; text-align: center; border-radius: 6px; }
+	.sub .who { font-family: var(--f-mono); font-size: 10px; letter-spacing: .12em; color: #F59BCB; margin-right: 6px; }
+
+	.tl { flex: 1; padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; }
+	.tl .ctrl { display: flex; align-items: center; gap: 10px; font-family: var(--f-mono); font-size: 11px; color: var(--graphite); }
+	.tl .pb { width: 26px; height: 26px; border-radius: 7px; background: var(--ink); color: #FFF; display: grid; place-items: center; }
+	.lane { display: flex; align-items: center; height: 26px; }
+	.lane .ln { width: 58px; flex: none; font-family: var(--f-mono); font-size: 9.5px; letter-spacing: .12em; color: var(--muted); }
+	.lane .tr { position: relative; flex: 1; height: 100%; }
+	.lane .tr::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px dashed #D6D6CF; }
+	.lane .tr b { position: absolute; top: 7px; bottom: 7px; border-radius: 2px; }
+	.lane.you b { background: var(--spk-you); }
+	.lane.pri b { background: var(--spk-a); }
+	.lane.sam b { background: var(--spk-b); }
+	.lane .tr .ic { position: absolute; top: 7px; color: var(--ink-coral); transform: translateX(-6px); }
+	.lane .tr .fr { position: absolute; top: 7px; width: 2px; height: 12px; background: var(--ink-3); }
+	.ruler { display: flex; margin-left: 58px; justify-content: space-between; font-family: var(--f-mono); font-size: 9.5px; color: var(--muted); }
+	.lanes { position: relative; }
+	.playhead { position: absolute; top: -4px; bottom: -2px; width: 2px; background: var(--ink-coral); left: calc(58px + (100% - 58px) * 0.9796); }
+	.playhead::before { content: ""; position: absolute; left: -4px; top: -4px; width: 10px; height: 8px; background: var(--ink-coral); }
+
+	.tabs { display: flex; align-items: center; gap: 4px; }
+	.tabs .t { height: 30px; padding: 0 12px; border-radius: 8px; display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--graphite); }
+	.tabs .t.on { background: var(--ink); color: #FFF; font-weight: 600; }
+	.tabs .t .n { font-family: var(--f-mono); font-size: 10px; color: var(--muted); }
+	.tabs .field { margin-left: auto; width: 132px; height: 30px; color: var(--muted); }
+	.list { flex: 1; overflow: hidden; padding: 4px 0; }
+	.tx { display: grid; grid-template-columns: 40px 1fr; gap: 2px 10px; padding: 8px 14px; border-top: 1px solid rgba(14,16,18,.05); }
+	.tx:first-child { border-top: 0; }
+	.tx .tm { font-family: var(--f-mono); font-size: 10.5px; color: var(--muted); padding-top: 1px; }
+	.tx p { grid-column: 2; font-size: 12.5px; line-height: 1.4; }
+	.tx .refs { grid-column: 2; display: flex; gap: 5px; margin-top: 3px; }
+	.tx.now { background: #FFF3F2; box-shadow: inset 3px 0 0 var(--ink-coral); }
+	.tx.now .tm { color: var(--rec-lo); }
+
+	.terminal .chips { margin-left: auto; display: flex; gap: 4px; }
+	.terminal .chip { white-space: nowrap; height: 24px; padding: 0 8px; border-radius: 6px; font-family: var(--f-mono); font-size: 10.5px; display: flex; align-items: center; color: #9BA0A7; border: 1px solid #2A2E33; }
+	.terminal .chip.on { background: #FFFFFF; color: var(--ink); border-color: #FFFFFF; }
+	.terminal .inner { font-size: 11.5px; line-height: 1.55; word-break: break-all; }
+	.terminal .task { color: var(--mint); }
+	.terminal .foot { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+	.terminal .foot .as { font-size: 10.5px; color: #7E848C; }
+	.terminal .foot .btn { margin-left: auto; height: 32px; }
+</style>
+</head>
+<body>
+<div class="win app">
+	<div class="titlebar">
+		<img class="logo" src="assets/logo.svg" alt="">
+		<span>agentrec</span><span class="sep">/</span><span style="color:#9DA2A9">review</span>
+		<span class="grow"></span>
+		<span style="color:var(--mint)">■</span><span style="color:#B9BDC3">bundle complete</span><span class="sep">·</span><span style="color:#8D9299">manifest valid</span>
+		<span style="width:10px"></span>
+		<span class="ctl"><i></i><i></i><i></i></span>
+	</div>
+	<div class="cols">
+		<aside>
+			<div class="hd"><span class="label">Library</span><span class="tag">5</span></div>
+			<div class="rec-item sel">
+				<div class="th meet"><i style="left:4px;background:var(--spk-a)"></i><i style="left:17px;background:var(--spk-b)"></i><i style="left:30px;background:var(--mint)"></i><i style="left:4px;top:16px;width:38px;height:9px;background:#3A3E44"></i></div>
+				<div><div class="tt">Checkout sync with Priya and Sam</div><div class="mt"><span class="i i-captions"></span>meeting · 23:41</div></div>
+			</div>
+			<div class="rec-item">
+				<div class="th clouds"><div style="position:absolute;left:8px;top:6px;width:30px;height:18px;background:#fff;border:1px solid var(--ink)"></div><div style="position:absolute;left:22px;top:12px;width:12px;height:6px;border:2px solid var(--rec)"></div></div>
+				<div><div class="tt">Login button overlaps on narrow widths</div><div class="mt"><span class="i i-pen"></span>walkthrough · 1:34</div></div>
+			</div>
+			<div class="rec-item">
+				<div class="th" style="background:var(--paper)"><div style="position:absolute;left:5px;top:5px;width:34px;height:3px;background:var(--ink-3)"></div><div style="position:absolute;left:5px;top:11px;width:26px;height:3px;background:#B9B9B2"></div><div style="position:absolute;left:5px;top:17px;width:30px;height:3px;background:#B9B9B2"></div><div style="position:absolute;left:4px;top:15px;width:28px;height:7px;background:rgba(255,197,61,.55)"></div></div>
+				<div><div class="tt">Onboarding copy pass</div><div class="mt"><span class="i i-pen"></span>walkthrough · 4:12</div></div>
+			</div>
+			<div class="rec-item">
+				<div class="th meet"><i style="left:4px;background:var(--spk-b)"></i><i style="left:17px;background:var(--violet)"></i><i style="left:30px;background:var(--spk-a)"></i><i style="left:4px;top:16px;width:38px;height:9px;background:#3A3E44"></i></div>
+				<div><div class="tt">Zoom standup, 15 Dec</div><div class="mt"><span class="i i-import"></span>imported · 31:08</div></div>
+			</div>
+			<div class="rec-item">
+				<div class="th clouds" style="background-position:80% 20%"><div style="position:absolute;left:6px;top:8px;width:34px;height:14px;background:#fff;border:1px solid var(--ink)"></div><div style="position:absolute;left:9px;top:15px;width:18px;height:3px;background:var(--ink-cyan)"></div></div>
+				<div><div class="tt">Flaky upload progress bar</div><div class="mt"><span class="i i-pen"></span>walkthrough · 0:52</div></div>
+			</div>
+			<div class="foot">
+				<button class="btn ghost sm" style="justify-content:flex-start"><span class="i i-import"></span>Import video or transcript…</button>
+				<div class="path"><span class="i i-folder"></span>~/Recordings/agentrec<span class="grow" style="flex:1"></span><span class="faint" style="white-space:nowrap">38 GB free</span></div>
+			</div>
+		</aside>
+		<main class="dotgrid">
+			<div class="hdr">
+				<div class="row">
+					<span class="label">Meeting · 16 Dec 2026 22:31 · 23:41 · 1920×1200</span>
+					<span class="acts">
+						<button class="btn quiet sm"><span class="i i-copy"></span>Copy path</button>
+						<button class="btn quiet sm"><span class="i i-folder"></span>Reveal in folder</button>
+						<button class="btn ghost sm"><span class="i i-captions"></span>Export captions .vtt</button>
+						<button class="btn ghost sm"><span class="i i-import"></span>Attach transcript…</button>
+					</span>
+				</div>
+				<h1 class="pixel">Checkout sync with Priya and Sam</h1>
+				<div class="row">
+					<span class="tag"><span class="i i-user"></span>3 speakers</span>
+					<span class="tag"><span class="i i-flag"></span>4 marks</span>
+					<span class="tag"><span class="i i-display"></span>12 frames</span>
+					<span class="tag mint"><span class="i i-check"></span>names from zoom-transcript.vtt · aligned +1.8 s</span>
+					<span class="tag">transcribed on-device in 1m 42s</span>
+				</div>
+			</div>
+
+			<div class="body">
+				<div class="left">
+					<div class="player clouds-band" style="background-size:cover">
+						<div class="page">
+							<div class="top"><span class="wm">acme</span><span class="search">⌕ Search 2,400 products</span></div>
+							<span class="login">Log in</span>
+							<h4>Checkout</h4>
+							<div class="li"><i style="background:#FFC53D"></i><span>Desk lamp, brass</span><span>$89.00</span></div>
+							<div class="li"><i style="background:#5EB4E6"></i><span>Stoneware mugs, set of 2</span><span>$39.00</span></div>
+							<div class="coupon">SAVE10</div>
+							<div class="tot"><span>Total</span><span>$128.00</span></div>
+							<div class="po">Place order</div>
+						</div>
+						<div class="ink" style="left:374px;top:29px;width:104px;height:38px"></div>
+						<div class="flag" style="left:484px;top:38px"><span class="i i-flag" style="width:9px;height:9px"></span>m1</div>
+						<span class="tag ink tc"><span class="i i-display"></span>23:12 · frames/f09.png</span>
+						<div class="sub"><span class="who">PRIYA</span>So on anything under 768 pixels the login button slides under the search field.</div>
+					</div>
+					<div class="card tl">
+						<div class="ctrl"><span class="pb"><span class="i i-play"></span></span><span style="color:var(--ink);font-weight:600">23:12</span><span>/ 23:41</span><span class="grow" style="flex:1"></span><span class="i i-captions"></span><span>captions on</span></div>
+						<div class="ruler"><span>0:00</span><span>5:00</span><span>10:00</span><span>15:00</span><span>20:00</span><span>23:41</span></div>
+						<div class="lanes">
+							<div class="lane you"><span class="ln">YOU</span><span class="tr"><b style="left:0.00%;width:1.55%"></b><b style="left:2.81%;width:2.11%"></b><b style="left:8.44%;width:2.11%"></b><b style="left:21.11%;width:2.11%"></b><b style="left:36.59%;width:2.81%"></b><b style="left:56.30%;width:2.11%"></b><b style="left:71.08%;width:2.11%"></b><b style="left:95.07%;width:1.06%"></b><b style="left:96.34%;width:0.84%"></b><b style="left:98.59%;width:0.49%"></b></span></div>
+							<div class="lane pri"><span class="ln">PRIYA</span><span class="tr"><b style="left:1.69%;width:0.99%"></b><b style="left:5.28%;width:3.03%"></b><b style="left:10.91%;width:9.50%"></b><b style="left:23.93%;width:11.96%"></b><b style="left:49.26%;width:6.33%"></b><b style="left:77.41%;width:14.07%"></b><b style="left:96.27%;width:1.27%"></b></span></div>
+							<div class="lane sam"><span class="ln">SAM</span><span class="tr"><b style="left:39.76%;width:8.80%"></b><b style="left:59.11%;width:11.26%"></b><b style="left:73.54%;width:3.52%"></b><b style="left:91.84%;width:2.81%"></b><b style="left:98.17%;width:0.40%"></b></span></div>
+							<div class="lane"><span class="ln">MARKS</span><span class="tr"><span class="ic i i-box" style="left:26.74%"></span><span class="ic i i-arrow" style="left:63.69%"></span><span class="ic i i-flag" style="left:97.96%"></span><span class="ic i i-box" style="left:98.80%"></span></span></div>
+							<div class="lane"><span class="ln">FRAMES</span><span class="tr"><span class="fr" style="left:0.00%"></span><span class="fr" style="left:6.69%"></span><span class="fr" style="left:26.74%"></span><span class="fr" style="left:36.59%"></span><span class="fr" style="left:45.04%"></span><span class="fr" style="left:63.69%"></span><span class="fr" style="left:77.41%"></span><span class="fr" style="left:87.97%"></span><span class="fr" style="left:97.96%"></span><span class="fr" style="left:98.80%"></span><span class="fr" style="left:99.58%"></span><span class="fr" style="left:100.00%"></span></span></div>
+							<div class="playhead"></div>
+						</div>
+					</div>
+				</div>
+
+				<div class="right">
+					<div class="tabs">
+						<span class="t on"><span class="i i-transcript"></span>Transcript</span>
+						<span class="t"><span class="i i-box"></span>Annotations <span class="n">6</span></span>
+						<span class="t"><span class="i i-display"></span>Frames <span class="n">12</span></span>
+						
+					</div>
+					<div class="card list">
+						<div class="tx"><span class="tm">22:48</span><span class="spk a">Priya</span><p>Okay, sharing staging now, narrowed to tablet width.</p></div>
+						<div class="tx"><span class="tm">23:02</span><span class="spk a">Priya</span><p>So on anything under 768 pixels the login button slides under the search field.</p></div>
+						<div class="tx now"><span class="tm">23:09</span><span class="spk you">You</span><p>Right, I see it. Let me mark that for the agent.</p><div class="refs"><span class="tag rec"><span class="i i-flag"></span>mark m1 · login overlap</span><span class="tag"><span class="i i-box"></span>box a3</span></div></div>
+						<div class="tx"><span class="tm">23:15</span><span class="spk b">Sam</span><p>And the coupon field loses focus every time the total refreshes.</p></div>
+						<div class="tx"><span class="tm">23:21</span><span class="spk you">You</span><p>Okay, that's two. I'll box the coupon one as well.</p><div class="refs"><span class="tag"><span class="i i-box"></span>box a4</span><span class="tag rec"><span class="i i-flag"></span>mark m2</span></div></div>
+					</div>
+					<div class="terminal">
+						<div class="head" style="white-space:nowrap;padding:8px 8px 10px 10px"><span class="i i-agent"></span>For your agent<span class="chips"><span class="chip on">Claude Code</span><span class="chip">Codex</span><span class="chip">Cursor</span></span></div>
+						<div class="inner">
+							<div><span class="p">Read</span> ~/Recordings/agentrec/2026-12-16_2231_checkout-sync.agentrec/README.md <span class="p">first.</span></div>
+							<div class="task" style="margin-top:6px">Fix the two bugs marked at 23:12 and 23:24.</div>
+						</div>
+						<div class="foot" style="padding:0 6px 4px 8px"><span class="as mono">copies as claude "…"</span><button class="btn white"><span class="i i-copy"></span>Copy for agent</button></div>
+					</div>
+				</div>
+			</div>
+		</main>
+	</div>
+</div>
+</body>
+</html>

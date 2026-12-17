@@ -167,7 +167,7 @@ def md_to_html(md):
 		if line.startswith("|"):
 			rows = []
 			while i < len(lines) and lines[i].startswith("|"):
-				rows.append([c.strip() for c in lines[i].strip().strip("|").split("|")])
+				rows.append([c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", lines[i].strip().strip("|"))])
 				i += 1
 			head, body = rows[0], [r for r in rows[1:] if not re.match(r"^:?-+:?$", r[0])]
 			t = "<table><thead><tr>" + "".join(f"<th>{inline_md(c)}</th>" for c in head) + "</tr></thead><tbody>"
@@ -231,7 +231,7 @@ def build_report():
 	body = (
 		'<body class="doc">\n<header class="hero clouds-band"><div class="hero-in">'
 		f'<img class="mark" src="{data_uri(SRC / "assets/logo.svg")}" alt="">'
-		'<div><div class="label">agent-screen-recorder · product spec · 16 Dec 2026</div>'
+		'<div><div class="label">agent-screen-recorder · product spec · 16 Dec 2026 · updated 17 Dec 2026</div>'
 		f'<h1 class="pixel">{inline_md(title_line.lstrip("# "))}</h1>'
 		'<p>Branch <code>spec/control-panel-meetings</code>. Source: <code>SPEC.md</code>. '
 		'Mockups: <code>design/mockups/</code>.</p></div></div></header>\n'
