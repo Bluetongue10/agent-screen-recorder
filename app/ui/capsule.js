@@ -43,7 +43,7 @@ function render() {
 		case "paused":
 			cap.className = "capsule dark paused";
 			controls.innerHTML = `<span class="i i-pause" style="color:var(--ink-amber)"></span>${time}<span class="mode">PAUSED</span><span class="vr"></span>`
-				+ `<span class="msg"><em>mic and screen held</em></span>${nocall}<span class="grow"></span><span class="vr"></span>`
+				+ `<span class="msg"><em>screen and audio paused</em></span>${nocall}<span class="grow"></span><span class="vr"></span>`
 				+ `<span class="btns">${btn("toggle_pause", "play", "resume", "Resume")}${btn("stop_recording", "stop", "stop", "Stop and save")}</span>`;
 			break;
 		case "recording":
@@ -52,7 +52,7 @@ function render() {
 			const mode = drawing ? "DRAWING" : meeting ? "MEETING" : "WALKTHROUGH";
 			controls.innerHTML = `<span class="i i-rec recdot"></span>${time}<span class="mode">${mode}</span><span class="vr"></span>${levels()}${nocall}<span class="grow"></span><span class="vr"></span>`
 				+ `<span class="btns">${btn("toggle_draw", "pen", drawing ? "on" : "", "Draw")}${btn("mark", "flag", "", "Mark this moment")}`
-				+ (meeting || state.overlay_visible ? btn("toggle_overlay", "captions", state.overlay_visible ? "on" : "", "Transcript overlay") : "")
+				+ btn("toggle_overlay", "captions", state.overlay_visible ? "on" : "", "Transcript overlay")
 				+ `${btn("toggle_pause", "pause", "", "Pause")}${btn("stop_recording", "stop", "stop", "Stop and save")}</span>`;
 			break;
 		}
@@ -63,11 +63,16 @@ function render() {
 }
 
 function apply(next) {
+	const previous = state;
 	updateLogo(next.phase);
 	state = next;
 	const running = state.phase === "recording" || state.phase === "drawing";
 	clock = { base: state.elapsed_ms || 0, at: performance.now(), running };
-	render();
+	if (running && previous?.phase === state.phase && previous.overlay_visible === state.overlay_visible && previous.no_call_audio === state.no_call_audio) {
+		const meters = cap.querySelectorAll(".meter");
+		meters[0].innerHTML = meter(state.levels.mic, state.system_audio ? 6 : 8);
+		if (meters[1]) meters[1].innerHTML = meter(state.levels.system, 6);
+	} else render();
 }
 
 cap.addEventListener("click", (e) => {

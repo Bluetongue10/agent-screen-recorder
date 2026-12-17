@@ -32,8 +32,8 @@ function renderSide() {
 
 function renderCaption() {
 	const last = live.lines.slice(-2);
-	const tail = (t) => (t.length > 56 ? `…${t.slice(-55)}` : t);
-	root.innerHTML = `<div class="capbar">${last.length ? last.map((l, i) => `${chip(l.speaker)}<span class="ln2 ${i < last.length - 1 ? "old" : ""}">${esc(tail([l.text, l.draft].filter(Boolean).join(" ")))}</span>`).join("") : `<span></span><span class="ln2 old">Listening…</span>`}</div>`;
+	root.innerHTML = `<div class="capbar">${last.length ? last.map((l, i) => `${chip(l.speaker)}<span class="ln2 ${i < last.length - 1 ? "old" : ""}">${esc(l.text)} <span class="draft">${esc(l.draft)}</span></span>`).join("") : `<span></span><span class="ln2 old">Listening…</span>`}</div>`;
+	for (const line of root.querySelectorAll(".ln2")) line.scrollLeft = line.scrollWidth;
 }
 
 function shell() {
