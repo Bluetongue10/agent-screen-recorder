@@ -80,7 +80,7 @@ function renderLibrary() {
 function renderChrome() {
 	if (!setup) return;
 	const t = setup.transcriber;
-	document.getElementById("engine").innerHTML = `<span class="${t.ready ? "ok" : "wait"}">■</span><span style="color:#B9BDC3">transcriber ${t.ready ? "ready" : "loading"}</span><span class="sep">·</span><span style="color:#8D9299">${esc(t.model)} · ${esc(t.backend)}</span>`;
+	document.getElementById("engine").innerHTML = `<span class="${state.transcriber_ready ? "ok" : "wait"}">■</span><span style="color:#B9BDC3">transcriber ${state.transcriber_ready ? "ready" : "loading"}</span><span class="sep">·</span><span style="color:#8D9299">${esc(t.model)} · ${esc(t.backend)}</span>`;
 	document.getElementById("lib-dir").textContent = setup.library_dir.replace(/^\/home\/[^/]+/, "~");
 	document.getElementById("lib-dir").title = setup.library_dir;
 	document.getElementById("lib-free").textContent = `${Math.round(setup.free_gb)} GB free`;
@@ -237,8 +237,11 @@ function render() {
 }
 
 function apply(next) {
-	updateLogo(next.phase);
+	if (!setup) return;
+	const refresh = state?.transcriber_ready !== next.transcriber_ready;
 	state = next;
+	if (refresh) renderChrome();
+	updateLogo(next.phase);
 	clock = { base: state.elapsed_ms || 0, at: performance.now(), running: state.phase === "recording" || state.phase === "drawing" };
 	render();
 }
@@ -290,6 +293,5 @@ listen("state", apply);
 listen("toast", toast);
 listen("library", refreshLibrary);
 setup = await invoke("get_setup");
-renderChrome();
 await refreshLibrary();
 apply(await invoke("get_state"));

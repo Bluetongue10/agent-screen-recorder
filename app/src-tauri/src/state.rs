@@ -55,6 +55,7 @@ pub struct ErrorInfo {
 /// What every window renders.
 #[derive(Debug, Clone, Serialize)]
 pub struct AppState {
+    pub transcriber_ready: bool,
     pub phase: Phase,
     pub mode: Mode,
     pub countdown: u32,
@@ -125,6 +126,7 @@ impl Core {
 
     pub fn snapshot(&self) -> AppState {
         AppState {
+            transcriber_ready: crate::actions::engine_ready(),
             phase: self.phase,
             mode: self.rec.as_ref().map(|r| r.session.mode).unwrap_or(self.settings.mode),
             countdown: self.countdown,

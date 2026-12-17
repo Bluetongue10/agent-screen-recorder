@@ -46,7 +46,7 @@ pub fn get_setup(app: AppHandle) -> Value {
         "display": { "name": format!("Display {display}"), "width": w, "height": h, "fps": 30 },
         "mic": { "device": cfg.as_ref().map(|c| c.mic_label.clone()).unwrap_or_default() },
         "system": { "device": cfg.as_ref().and_then(|c| c.system.clone()).unwrap_or_default() },
-        "transcriber": { "engine": agentrec_media::transcribe::ENGINE, "model": agentrec_media::transcribe::MODEL_ID, "backend": "cpu", "ready": actions::engine_ready() },
+        "transcriber": { "engine": agentrec_media::transcribe::ENGINE, "model": agentrec_media::transcribe::MODEL_ID, "backend": "cpu" },
         "library_dir": library_dir(),
         "free_gb": free_gb,
         "settings": settings,

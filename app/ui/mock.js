@@ -73,7 +73,7 @@ const setup = {
 	display: { name: "Display 1", width: 1920, height: 1200, fps: 30 },
 	mic: { device: "USB Audio · Shure MV7" },
 	system: { device: "Built-in Audio Analog Stereo (monitor)" },
-	transcriber: { engine: "transcribe.cpp 0.6.0", model: "parakeet-tdt-0.6b-v3", backend: "cpu", ready: true },
+	transcriber: { engine: "transcribe.cpp 0.6.0", model: "parakeet-tdt-0.6b-v3", backend: "cpu" },
 	library_dir: "/home/kaito/Recordings/agentrec",
 	free_gb: 38,
 	settings,
@@ -96,6 +96,7 @@ const state = {
 	levels: { mic: 0.6, system: 0.75 },
 	no_call_audio: params.has("nocall"),
 	overlay_visible: true,
+	transcriber_ready: true,
 	processing: phase === "processing" ? {
 		title: "Login button overlaps on narrow widths",
 		duration_ms: 94000,
