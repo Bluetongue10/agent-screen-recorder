@@ -272,14 +272,16 @@ fn begin_recording(app: &AppHandle, c: &mut Core) -> Result<()> {
 }
 
 fn mark_ms(r: &Recording, wall: u64) -> u64 {
-    match &r.current {
-        Some((_, spawn)) => r.done_ms + wall.saturating_sub(*spawn) / 1000,
-        None => r.done_ms,
+    let mut offset = 0;
+    for segment in &r.session.segments {
+        offset += wall.min(segment.stop_wall_us).saturating_sub(segment.spawn_wall_us) / 1000;
     }
+    offset + r.current.as_ref().map_or(0, |(_, spawn)| wall.saturating_sub(*spawn) / 1000)
 }
 
 fn start_segment(rec: &mut Recording) -> Result<()> {
     let idx = rec.session.segments.len() + 1;
+    rec.last_call_sound_us = wall_us();
     let files = SegmentFiles::in_dir(&rec.session.work_dir, idx, rec.session.cfg.system.is_some());
     let spawn = wall_us();
     rec.capture.start_segment(&files)?;
