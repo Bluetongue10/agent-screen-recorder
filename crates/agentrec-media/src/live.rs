@@ -39,6 +39,12 @@ pub struct LiveHandle {
     thread: Option<std::thread::JoinHandle<Vec<u64>>>,
 }
 
+impl Drop for LiveHandle {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+    }
+}
+
 impl LiveHandle {
     /// Signals the pass to stop without waiting, so a caller holding a lock the
     /// update callback needs cannot deadlock. `done` gets the measured
