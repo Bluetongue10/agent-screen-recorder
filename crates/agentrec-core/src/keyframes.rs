@@ -20,7 +20,8 @@ pub fn select_frames(anns: &[Annotation], words: &[Word], duration_ms: Ms, max: 
     let mut groups: Vec<Vec<&Annotation>> = vec![];
     for a in sorted {
         match groups.last_mut() {
-            Some(g) if a.t() - g[g.len() - 1].t() <= GROUP_MS => g.push(a),
+            Some(g) if a.t() - g[g.len() - 1].t() <= GROUP_MS
+                && g.iter().all(|prior| prior.stroke().is_some_and(|s| s.t_cleared.is_none_or(|t| t > a.t()))) => g.push(a),
             _ => groups.push(vec![a]),
         }
     }
@@ -28,7 +29,7 @@ pub fn select_frames(anns: &[Annotation], words: &[Word], duration_ms: Ms, max: 
         .into_iter()
         .map(|g| {
             let t = g[g.len() - 1].t().min(duration_ms);
-            let reason = if g.iter().all(|a| matches!(a, Annotation::Mark { .. })) { FrameReason::Mark } else { FrameReason::Annotation };
+            let reason = if matches!(g.last(), Some(Annotation::Mark { .. })) { FrameReason::Mark } else { FrameReason::Annotation };
             (t, reason, g.iter().map(|a| a.id().to_owned()).collect())
         })
         .collect();
@@ -63,6 +64,15 @@ mod tests {
 
     fn bx(id: &str, t_end: Ms) -> Annotation {
         Annotation::Box { stroke: Stroke { id: id.into(), t_start: t_end - 300, t_end, t_cleared: None, color: None, bbox: [0, 0, 10, 10] } }
+    }
+
+    #[test]
+    fn a_mark_never_moves_a_frame_past_clear_or_an_earlier_mark() {
+        let mut drawing = bx("a1", 800);
+        if let Annotation::Box { stroke } = &mut drawing { stroke.t_cleared = Some(1000); }
+        let mark = |id: &str, t| Annotation::Mark { id: id.into(), t, label: None, at: None };
+        let frames = select_frames(&[drawing, mark("m1", 1200), mark("m2", 1300)], &[], 3000, 20);
+        assert_eq!(frames.iter().filter(|f| !f.annotations.is_empty()).map(|f| f.t).collect::<Vec<_>>(), [800, 1200, 1300]);
     }
 
     #[test]
