@@ -352,7 +352,10 @@ func arg(_ name: String, _ args: [String]) -> String? {
 }
 
 func capture(_ args: [String]) {
-    func need(_ n: String) -> String { arg(n, args) ?? fail("missing --\(n)") }
+    func need(_ n: String) -> String {
+        guard let v = arg(n, args) else { fail("missing --\(n)") }
+        return v
+    }
     guard let displayID = UInt32(need("display")), let width = Int(need("width")), let height = Int(need("height")),
           let fps = Int(need("fps")), let startUs = Double(need("start-us")) else { fail("bad numeric argument") }
     let t0 = startUs / 1e6
