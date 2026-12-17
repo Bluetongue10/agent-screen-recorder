@@ -55,6 +55,7 @@ pub struct ErrorInfo {
 /// What every window renders.
 #[derive(Debug, Clone, Serialize)]
 pub struct AppState {
+    pub system_audio: bool,
     pub can_reprocess: bool,
     pub transcriber_ready: bool,
     pub phase: Phase,
@@ -127,6 +128,7 @@ impl Core {
 
     pub fn snapshot(&self) -> AppState {
         AppState {
+            system_audio: self.settings.system_audio,
             can_reprocess: self.last_session_dir.is_some(),
             transcriber_ready: crate::actions::engine_ready(),
             phase: self.phase,

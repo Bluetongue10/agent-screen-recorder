@@ -64,12 +64,8 @@ pub fn get_setup(app: AppHandle) -> Value {
 
 #[tauri::command]
 pub fn set_settings(app: AppHandle, settings: Settings) {
-    let mut s = settings;
-    if s.mode == agentrec_core::Mode::Meeting {
-        s.system_audio = true;
-    }
-    s.save();
-    core(&app).lock().unwrap().settings = s;
+    settings.save();
+    core(&app).lock().unwrap().settings = settings;
     emit_state(&app);
 }
 

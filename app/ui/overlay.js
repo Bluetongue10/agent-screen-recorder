@@ -67,7 +67,9 @@ function render() {
 function onState(s) {
 	updateLogo(s.phase);
 	const el = document.getElementById("sources");
-	if (el) el.textContent = s.phase === "paused" ? "paused" : `listening · ${s.mode === "meeting" ? "2 sources" : "mic"}`;
+	const legend = document.querySelector(".legend");
+	if (legend) legend.hidden = !s.system_audio;
+	if (el) el.textContent = s.phase === "paused" ? "paused" : `listening · ${s.system_audio ? "2 sources" : "mic"}`;
 }
 
 if (caption) document.body.classList.add("caption");

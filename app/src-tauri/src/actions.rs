@@ -209,7 +209,7 @@ fn start_countdown(app: &AppHandle, c: &mut Core) -> Result<()> {
 
 fn begin_recording(app: &AppHandle, c: &mut Core) -> Result<()> {
     let meeting = c.settings.mode == Mode::Meeting;
-    let cfg = CaptureConfig::from_env(c.settings.system_audio || meeting)?;
+    let cfg = CaptureConfig::from_env(c.settings.system_audio)?;
     let id = new_id();
     let (created_at, stamp) = now_stamps();
     let work_dir = library_dir().join(".work").join(&id);
@@ -240,36 +240,40 @@ fn begin_recording(app: &AppHandle, c: &mut Core) -> Result<()> {
         freeze_count: 0,
     };
     start_segment(&mut rec)?;
-    if meeting || c.settings.live {
-        if let Ok(engine) = engine() {
-            let app2 = app.clone();
-            rec.live = Some(live::spawn(engine, rec.live_src.clone(), move |lines| {
-                let marks: Vec<Value> = {
-                    let shared = core(&app2);
-                    let c = shared.lock().unwrap();
-                    c.rec
-                        .as_ref()
-                        .map(|r| {
-                            r.session
-                                .annotations
-                                .iter()
-                                .filter_map(|a| match a {
-                                    WallAnnotation::Mark { wall_us, label, .. } => Some(json!({ "t_ms": mark_ms(r, *wall_us), "label": label })),
-                                    _ => None,
-                                })
-                                .collect()
-                        })
-                        .unwrap_or_default()
-                };
-                let _ = app2.emit("live", json!({ "lines": lines, "marks": marks }));
-            }));
-        }
-        c.overlay_visible = true;
+    c.overlay_visible = c.settings.live;
+    if c.overlay_visible {
+        start_live(app, &mut rec);
         ensure_overlay(app, &c.settings.overlay_layout.clone());
     }
     c.no_call_audio = false;
     c.rec = Some(rec);
     Ok(())
+}
+
+fn start_live(app: &AppHandle, rec: &mut Recording) {
+    if let Ok(engine) = engine() {
+        let app2 = app.clone();
+        rec.live = Some(live::spawn(engine, rec.live_src.clone(), move |lines| {
+            let marks: Vec<Value> = {
+                let shared = core(&app2);
+                let c = shared.lock().unwrap();
+                c.rec
+                    .as_ref()
+                    .map(|r| {
+                        r.session
+                            .annotations
+                            .iter()
+                            .filter_map(|a| match a {
+                                WallAnnotation::Mark { wall_us, label, .. } => Some(json!({ "t_ms": mark_ms(r, *wall_us), "label": label })),
+                                _ => None,
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+            let _ = app2.emit("live", json!({ "lines": lines, "marks": marks }));
+        }));
+    }
 }
 
 fn mark_ms(r: &Recording, wall: u64) -> u64 {
@@ -438,9 +442,13 @@ pub fn mark(app: &AppHandle, at: Option<[i32; 2]>) -> bool {
 pub fn toggle_overlay(app: &AppHandle) {
     let shared = core(app);
     let mut c = shared.lock().unwrap();
+    if !is_capturing(c.phase) { return; }
+    if let Some(rec) = c.rec.as_mut() {
+        if rec.live.is_none() { start_live(app, rec); }
+    }
     c.overlay_visible = !c.overlay_visible;
     let layout = c.settings.overlay_layout.clone();
-    let visible = c.overlay_visible && is_capturing(c.phase);
+    let visible = c.overlay_visible;
     drop(c);
     if visible {
         ensure_overlay(app, &layout);

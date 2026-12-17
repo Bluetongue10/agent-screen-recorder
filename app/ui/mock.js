@@ -95,7 +95,8 @@ const state = {
 	elapsed_ms: phase === "paused" ? 42000 : settings.mode === "meeting" ? 727000 : 42000,
 	levels: { mic: 0.6, system: 0.75 },
 	no_call_audio: params.has("nocall"),
-	overlay_visible: true,
+	system_audio: settings.system_audio,
+	overlay_visible: settings.live,
 	transcriber_ready: true,
 	processing: phase === "processing" ? {
 		title: "Login button overlaps on narrow widths",

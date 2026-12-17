@@ -14,13 +14,13 @@ function elapsed() {
 
 function sources() {
 	const parts = [setup?.display?.name || "Screen", "mic"];
-	if (state.mode === "meeting") parts.push("call audio");
+	if (state.system_audio) parts.push("call audio");
 	return parts.join(" + ");
 }
 
 function levels() {
 	const { mic = 0, system = 0 } = state.levels || {};
-	if (state.mode !== "meeting") return `<span class="lvl"><span class="i i-mic"></span><span class="meter">${meter(mic, 8)}</span></span>`;
+	if (!state.system_audio) return `<span class="lvl"><span class="i i-mic"></span><span class="meter">${meter(mic, 8)}</span></span>`;
 	return `<span class="lvl"><span class="spk you">YOU</span><span class="meter">${meter(mic, 6)}</span></span>`
 		+ `<span class="lvl"><span class="spk call">CALL</span><span class="meter">${meter(system, 6)}</span></span>`;
 }
@@ -29,7 +29,7 @@ function render() {
 	if (!state) return;
 	const meeting = state.mode === "meeting";
 	const time = `<span class="time" id="time">${fmtTime(elapsed())}</span>`;
-	const nocall = meeting && state.no_call_audio ? `<span class="nocall"><span class="i i-speaker"></span>No call audio</span>` : "";
+	const nocall = state.system_audio && state.no_call_audio ? `<span class="nocall"><span class="i i-speaker"></span>No call audio</span>` : "";
 	cap.className = "capsule dark";
 	switch (state.phase) {
 		case "countdown": {
@@ -52,7 +52,7 @@ function render() {
 			const mode = drawing ? "DRAWING" : meeting ? "MEETING" : "WALKTHROUGH";
 			controls.innerHTML = `<span class="i i-rec recdot"></span>${time}<span class="mode">${mode}</span><span class="vr"></span>${levels()}${nocall}<span class="grow"></span><span class="vr"></span>`
 				+ `<span class="btns">${btn("toggle_draw", "pen", drawing ? "on" : "", "Draw")}${btn("mark", "flag", "", "Mark this moment")}`
-				+ (meeting ? btn("toggle_overlay", "captions", state.overlay_visible ? "on" : "", "Transcript overlay") : "")
+				+ (meeting || state.overlay_visible ? btn("toggle_overlay", "captions", state.overlay_visible ? "on" : "", "Transcript overlay") : "")
 				+ `${btn("toggle_pause", "pause", "", "Pause")}${btn("stop_recording", "stop", "stop", "Stop and save")}</span>`;
 			break;
 		}
