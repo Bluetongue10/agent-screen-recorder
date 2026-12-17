@@ -1,0 +1,17 @@
+name: runner-probe
+
+on:
+  push:
+    branches: [build/macos]
+    paths: [.github/workflows/runner-probe.yml]
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-latest, macos-14, macos-13, macos-15-intel, macos-26, macos-14-large, macos-15-xlarge]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - run: uname -a && sw_vers && sysctl -n machdep.cpu.brand_string
