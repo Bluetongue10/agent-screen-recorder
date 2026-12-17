@@ -76,6 +76,11 @@ sleep 0.4; xdotool mousemove 1300 420; xdotool key m
 echo "pointer mark: M in draw mode at (1300,420), expect at [1300,420]"
 sleep 0.4; shot "e2e-$mode-draw"
 xdotool key Escape; sleep 1.5
+if xdotool search --onlyvisible --name '^agentrec draw$' >/dev/null; then
+  echo "FAIL Escape did not close draw mode"
+  exit 1
+fi
+echo "PASS Escape closed draw mode"
 xdotool key ctrl+alt+shift+m; echo "mark: xdotool key ctrl+alt+shift+m"
 sleep 2
 shot "e2e-$mode-active"
