@@ -56,14 +56,12 @@ main { flex: 1; position: relative; overflow: auto; min-width: 0; }
 .thumb .w2 { position: absolute; left: 44px; top: 22px; width: 40px; height: 28px; background: var(--paper); border: 1px solid var(--ink); }
 .thumb .w2::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 5px; background: var(--ink-2); }
 .seg { display: flex; background: var(--paper-2); border-radius: 8px; padding: 2px; gap: 2px; margin-top: 10px; }
-.seg span { flex: 1; height: 24px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 11.5px; border-radius: 6px; color: var(--muted); }
-.seg span.on { background: #FFFFFF; color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.seg > span { flex: 1; height: 24px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 11.5px; border-radius: 6px; color: var(--muted); }
+.seg > span.on { background: #FFFFFF; color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
 .layout button { flex: 1; height: 24px; border-radius: 6px; color: var(--graphite); font-size: 12px; }
 .layout button[aria-pressed="true"] { background: white; box-shadow: 0 1px 2px #0002; color: var(--ink); font-weight: 600; }
 .small { font-size: 11.5px; color: var(--graphite); }
 .toggle { cursor: pointer; display: inline-block; }
-.linkbtn { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 11.5px; color: var(--ink-3); text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; }
-.linkbtn:hover { text-decoration-color: var(--ink); }
 
 .center { position: absolute; left: 352px; top: 0; width: 248px; height: 520px; display: flex; flex-direction: column; align-items: center; }
 .center .glow { width: 520px; height: 520px; left: -136px; top: -40px; }
@@ -191,7 +189,6 @@ main { flex: 1; position: relative; overflow: auto; min-width: 0; }
 .row-t .who { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-height: 18px; }
 .row-t .tx { font-size: 12.5px; line-height: 1.45; margin-top: 2px; }
 .row-t mark { background: #FFF1C2; color: inherit; }
-.swatch-sq { display: inline-block; width: 8px; height: 8px; border: 1px solid rgba(14,16,18,.4); }
 .ann-row { display: grid; grid-template-columns: 40px 18px 1fr auto; column-gap: 8px; align-items: center; padding: 7px 12px; cursor: pointer; font-size: 12px; }
 .ann-row:hover { background: var(--paper); }
 .ann-row .tm { font-family: var(--f-mono); font-size: 10.5px; color: var(--muted); }
