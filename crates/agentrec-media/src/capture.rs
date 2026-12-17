@@ -160,11 +160,11 @@ impl Capture for FfmpegCapture {
             let st = Command::new("mkfifo").arg(&fifo).status().context("mkfifo")?;
             anyhow::ensure!(st.success(), "mkfifo {}", fifo.display());
             let player = Command::new("ffmpeg")
-                .args(["-hide_banner", "-loglevel", "quiet", "-re", "-ss"])
+                .args(["-hide_banner", "-loglevel", "quiet", "-ss"])
                 .arg(format!("{:.3}", self.fake_mic_played_ms as f64 / 1000.0))
                 .arg("-i")
                 .arg(file)
-                .args(["-af", "apad", "-f", "s16le", "-ar", "48000", "-ac", "1", "-y"])
+                .args(["-af", "apad,arealtime", "-f", "s16le", "-ar", "48000", "-ac", "1", "-y"])
                 .arg(&fifo)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
