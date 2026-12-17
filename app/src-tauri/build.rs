@@ -6,8 +6,8 @@ fn main() {
 }
 
 /// Compile `sck/main.swift` to `binaries/agentrec-sck-<target>`, where
-/// tauri.macos.conf.json's `externalBin` expects it. tauri-build then copies it
-/// next to the app binary in target/<profile>.
+/// tauri.macos.conf.json's `externalBin` expects it, and copy it next to the
+/// binaries in target/<profile> so `cargo run` and the CLI find it there.
 fn build_sck_helper() {
     let target = std::env::var("TARGET").unwrap();
     let arch = if target.starts_with("aarch64") { "arm64" } else { "x86_64" };
@@ -20,4 +20,7 @@ fn build_sck_helper() {
         .status()
         .expect("run xcrun swiftc");
     assert!(status.success(), "swiftc failed for sck/main.swift");
+    let out_dir = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    let profile_dir = out_dir.ancestors().nth(3).unwrap();
+    std::fs::copy(&out, profile_dir.join("agentrec-sck")).unwrap();
 }
