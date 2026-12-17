@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use transcribe_cpp::{Model, RunOptions};
+use transcribe_cpp::{Model, ModelOptions, RunOptions};
 
 pub const ENGINE: &str = "transcribe.cpp 0.6.0";
 pub const MODEL_ID: &str = "parakeet-tdt-0.6b-v3";
@@ -48,7 +48,10 @@ pub struct Engine {
 impl Engine {
     pub fn load() -> Result<Self> {
         let p = ensure_model()?;
-        let model = Model::load(&p).with_context(|| format!("load {}", p.display()))?;
+        // Metal can be missing on virtual Macs; the CPU always works.
+        let model = Model::load(&p)
+            .or_else(|_| Model::load_with(&p, &ModelOptions { backend: transcribe_cpp::Backend::Cpu, ..Default::default() }))
+            .with_context(|| format!("load {}", p.display()))?;
         Ok(Engine { model: Arc::new(model) })
     }
 

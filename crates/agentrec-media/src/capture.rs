@@ -306,9 +306,15 @@ impl FfmpegCapture {
             vec![s("-f"), s("s16le"), s("-sample_rate"), s("48000"), s("-ch_layout"), s("mono"), s("-itsoffset"), itsoffset.clone(),
                 s("-i"), fifo.to_string_lossy().into_owned()]
         };
+        // ffmpeg 9 accepts -thread_queue_size only on outputs, so the FIFO inputs go without it.
+        let queue = |a: &mut Vec<String>| {
+            if !sck {
+                a.extend([s("-thread_queue_size"), s("1024")]);
+            }
+        };
         if sck {
             a.extend([
-                s("-thread_queue_size"), s("1024"), s("-f"), s("rawvideo"), s("-pix_fmt"), s("nv12"),
+                s("-f"), s("rawvideo"), s("-pixel_format"), s("nv12"),
                 s("-video_size"), format!("{}x{}", c.width, c.height), s("-framerate"), c.fps.to_string(),
                 s("-itsoffset"), itsoffset.clone(), s("-i"), sck_fifo(f, "video").to_string_lossy().into_owned(),
             ]);
@@ -326,10 +332,10 @@ impl FfmpegCapture {
             None => vec![s("-f"), s("pulse"), s("-use_wallclock_as_timestamps"), s("1"), s("-fragment_size"), s("1920"),
                 s("-sample_rate"), s("48000"), s("-channels"), s("1"), s("-i"), c.mic.clone()],
         };
-        a.extend([s("-thread_queue_size"), s("1024")]);
+        queue(&mut a);
         a.extend(mic_input);
         if let Some(src) = &c.system {
-            a.extend([s("-thread_queue_size"), s("1024")]);
+            queue(&mut a);
             if sck {
                 a.extend(sck_pcm(sck_fifo(f, "system")));
             } else {
@@ -343,13 +349,9 @@ impl FfmpegCapture {
         if c.system.is_some() {
             a.extend([s("-map"), s("2:a")]);
         }
+        a.extend([s("-c:v"), s("libx264"), s("-preset"), s("ultrafast"), s("-tune"), s("zerolatency"), s("-crf"), s("23"), s("-pix_fmt"), s("yuv420p")]);
         if sck {
-            a.extend([
-                s("-c:v"), s("h264_videotoolbox"), s("-realtime"), s("1"), s("-allow_sw"), s("1"), s("-b:v"), s("12M"),
-                s("-colorspace"), s("bt709"), s("-color_primaries"), s("bt709"), s("-color_trc"), s("bt709"), s("-color_range"), s("tv"),
-            ]);
-        } else {
-            a.extend([s("-c:v"), s("libx264"), s("-preset"), s("ultrafast"), s("-tune"), s("zerolatency"), s("-crf"), s("23"), s("-pix_fmt"), s("yuv420p")]);
+            a.extend([s("-colorspace"), s("bt709"), s("-color_primaries"), s("bt709"), s("-color_trc"), s("bt709"), s("-color_range"), s("tv")]);
         }
         a.extend([s("-g"), s("60"), s("-c:a"), s("pcm_s16le"), f.video.to_string_lossy().into_owned()]);
         let raw = |input: &str, out: &Path| {
@@ -599,7 +601,8 @@ mod tests {
         let inputs: Vec<&str> = a.windows(2).filter(|w| w[0] == "-i").map(|w| w[1].as_str()).collect();
         assert_eq!(inputs, ["/w/seg-002.video.fifo", "/w/seg-002.mic.fifo", "/w/seg-002.system.fifo"]);
         assert_eq!(a.iter().filter(|v| *v == "1765000000.123456").count(), 3);
-        assert!(a.windows(2).any(|w| w[0] == "-c:v" && w[1] == "h264_videotoolbox"));
+        assert!(a.windows(2).any(|w| w[0] == "-pixel_format" && w[1] == "nv12"));
+        assert!(!a.iter().any(|v| v == "-thread_queue_size"), "ffmpeg 9 rejects -thread_queue_size on inputs");
         assert!(a.ends_with(&["/w/live-system-002.raw".to_string()]));
     }
 

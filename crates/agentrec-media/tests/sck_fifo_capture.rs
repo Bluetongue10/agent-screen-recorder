@@ -1,0 +1,91 @@
+use agentrec_media::capture::{wall_us, Backend, Capture, CaptureConfig, FfmpegCapture, SegmentFiles};
+use agentrec_media::ffmpeg;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// Three seconds through the fake helper: (config, files, start µs, stop µs).
+fn capture(dir: &Path) -> (CaptureConfig, SegmentFiles, u64, u64) {
+    std::fs::create_dir_all(dir).unwrap();
+    std::env::set_var("AGENTREC_SCK", Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake-sck.py"));
+    let cfg = CaptureConfig {
+        backend: Backend::ScreenCaptureKit,
+        display: "1".into(),
+        display_name: Some("Fake".into()),
+        width: 320,
+        height: 200,
+        source_px: Some([640, 400]),
+        fps: 30,
+        mic: String::new(),
+        mic_label: "fake".into(),
+        fake_mic: None,
+        system: Some("fake system".into()),
+    };
+    let files = SegmentFiles::in_dir(dir, 1, true);
+    let mut cap = FfmpegCapture::new(cfg.clone(), dir.join("ffmpeg.log"));
+    let start = wall_us();
+    cap.start_segment(&files).unwrap();
+    std::thread::sleep(Duration::from_secs(3));
+    let stop = wall_us();
+    cap.stop_segment().unwrap_or_else(|e| panic!("{e:#}\n{}", std::fs::read_to_string(dir.join("ffmpeg.log")).unwrap_or_default()));
+    (cfg, files, start, stop)
+}
+
+fn temp(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("agentrec-{name}-{}", std::process::id()))
+}
+
+#[test]
+fn screencapturekit_fifos_produce_a_segment_on_the_wall_clock() {
+    let dir = temp("sck");
+    let (_, files, start, stop) = capture(&dir);
+    let secs = |us: u64| us as f64 / 1e6;
+    for stream in ["v:0", "a:0", "a:1"] {
+        let (first, last) = ffmpeg::stream_span(&files.video, stream).unwrap().unwrap_or_else(|| panic!("{stream} missing"));
+        assert!((first - secs(start)).abs() < 0.25, "{stream} starts {:.3} s from the segment start", first - secs(start));
+        assert!(last - first > 2.5 && last < secs(stop) + 0.25, "{stream} spans {:.3} s", last - first);
+    }
+    for raw in [&files.live_mic, files.live_system.as_ref().unwrap()] {
+        let pcm_s = std::fs::metadata(raw).unwrap().len() as f64 / 32000.0;
+        assert!(pcm_s > 2.5, "{} holds {pcm_s:.3} s", raw.display());
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+#[ignore = "needs the transcription model; run with cargo test -- --ignored"]
+fn screencapturekit_segment_processes_into_a_bundle_with_inked_frames() {
+    use agentrec_media::session::{RecordingSession, SegmentRecord, WallAnnotation};
+    let dir = temp("sck-process");
+    let (cfg, files, start, stop) = capture(&dir);
+    let mid = (start + stop) / 2;
+    let session = RecordingSession {
+        id: "TEST".into(),
+        title: "fake sck".into(),
+        mode: agentrec_core::Mode::Meeting,
+        created_at: "2026-12-17T00:00:00Z".into(),
+        local_stamp: "2026-12-17_0000".into(),
+        cfg,
+        work_dir: dir.clone(),
+        segments: vec![SegmentRecord { files, spawn_wall_us: start, stop_wall_us: stop }],
+        annotations: vec![WallAnnotation::Drawn {
+            id: "a1".into(),
+            ann: serde_json::json!({ "kind": "box", "color": "#22B8F0", "bbox": [40, 40, 200, 100] }),
+            start_us: mid - 300_000,
+            end_us: mid,
+            cleared_us: None,
+        }],
+    };
+    let bundle = dir.join("out.agentrec");
+    agentrec_media::pipeline::process(&agentrec_media::transcribe::Engine::load, &session, &bundle, |_| {})
+        .unwrap_or_else(|f| panic!("{}: {:#}", f.step, f.error));
+    let report = agentrec_core::validate::validate_bundle(&bundle);
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    let m: serde_json::Value = serde_json::from_slice(&std::fs::read(bundle.join("manifest.json")).unwrap()).unwrap();
+    assert_eq!(m["video"]["overlay"], "excluded");
+    assert_eq!(m["source"]["width_px"], 640);
+    let inked = m["frames"].as_array().unwrap().iter().find(|f| f["annotations"].as_array().unwrap().iter().any(|a| a == "a1")).expect("a frame for a1");
+    assert!(bundle.join(inked["clean_file"].as_str().unwrap()).exists());
+    let px = tiny_skia::Pixmap::load_png(bundle.join(inked["file"].as_str().unwrap())).unwrap().pixel(40, 90).unwrap().demultiply();
+    assert_eq!([px.red(), px.green(), px.blue()], [0x22, 0xB8, 0xF0], "box edge drawn on the key frame");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
