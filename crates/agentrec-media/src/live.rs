@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const WINDOW_MS: u64 = 6000;
-const EVERY: Duration = Duration::from_millis(1500);
+const WINDOW_MS: u64 = 3600;
+const EVERY: Duration = Duration::from_millis(750);
 
 #[derive(Debug, Clone, Default)]
 pub struct LiveSource {
