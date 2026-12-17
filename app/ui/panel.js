@@ -211,10 +211,11 @@ const WARN = `<svg width="24" height="24" viewBox="0 0 12 12" shape-rendering="c
 
 function renderError() {
 	const e = state.error || { step: "unknown step", message: "Something went wrong." };
+	const message = e.message.startsWith("ffmpeg ") ? e.message.split(": ").at(-1) : e.message;
 	main.innerHTML = `<div class="centred">
 		<div class="retro err">
 			<div class="titlebar"><span>agentrec · ${esc(e.step)}</span><span class="grow"></span><span class="ctl"><i></i></span></div>
-			<div class="body">${WARN}<div><div class="bt">${esc(e.step[0].toUpperCase() + e.step.slice(1))} failed</div><div>${esc(e.message)}</div><div class="rnote">${state.can_reprocess ? "Retry processes the saved capture again." : "Check the inputs before starting a new recording."}</div></div></div>
+			<div class="body">${WARN}<div><div class="bt">${esc(e.step[0].toUpperCase() + e.step.slice(1))} failed</div><div>${esc(message)}</div>${message !== e.message ? `<details><summary>Command details</summary>${esc(e.message)}</details>` : ""}<div class="rnote">${state.can_reprocess ? "Retry processes the saved capture again." : "Check the inputs before starting a new recording."}</div></div></div>
 			<div class="actions"><button class="rbtn" data-act="idle">Back</button><button class="rbtn def" data-act="${state.can_reprocess ? "retry" : "start"}">${state.can_reprocess ? "Retry" : "Try again"}</button></div>
 		</div>
 	</div>`;
