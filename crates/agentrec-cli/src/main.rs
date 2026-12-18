@@ -6,6 +6,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 
 use agentrec_core::{align, attach, bundle, import, schema, validate, Import};
 use agentrec_media::capture::Resolution;
+use agentrec_media::sources::{self, SourceSelection};
 
 #[derive(Parser)]
 #[command(name = "agentrec", version, about = "Screen recordings that coding agents can read")]
@@ -37,7 +38,13 @@ enum Command {
     },
     /// Run processing again on a kept capture (`~/Recordings/agentrec/.work/<id>`).
     Process { work_dir: PathBuf },
-    /// Record the display for a fixed time without the app, then process it into a bundle.
+    /// List connected monitors and open application windows.
+    Sources {
+        /// Print machine-readable JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Record a display or window for a fixed time without the app, then process it into a bundle.
     Record {
         #[arg(long, default_value_t = 8)]
         seconds: u64,
@@ -47,6 +54,12 @@ enum Command {
         /// Recording size preset: native, 1080p or 720p.
         #[arg(long, default_value_t)]
         resolution: Resolution,
+        /// Display ID or name to record (see `agentrec sources`).
+        #[arg(long, conflicts_with = "window")]
+        display: Option<String>,
+        /// Window ID to record (see `agentrec sources`).
+        #[arg(long, conflicts_with = "display")]
+        window: Option<String>,
         /// Add a box and a mark halfway through, to exercise frame rendering.
         #[arg(long)]
         demo_annotations: bool,
@@ -80,8 +93,9 @@ fn main() -> ExitCode {
         Command::Validate { bundle } => cmd_validate(&bundle),
         Command::Schema { kind } => cmd_schema(kind),
         Command::Attach { bundle, file } => cmd_attach(&bundle, &file),
-        Command::Record { seconds, meeting, resolution, demo_annotations, capture_only } => {
-            cmd_record(seconds, meeting, resolution, demo_annotations, capture_only)
+        Command::Sources { json } => cmd_sources(json),
+        Command::Record { seconds, meeting, resolution, display, window, demo_annotations, capture_only } => {
+            cmd_record(seconds, meeting, resolution, display.as_deref(), window.as_deref(), demo_annotations, capture_only)
         }
         Command::Import { video, transcript, title, out } => cmd_import(&video, &transcript, title.as_deref(), out.as_deref()),
         Command::Process { work_dir } => cmd_process(&work_dir),
@@ -186,14 +200,62 @@ fn cmd_process(work_dir: &Path) -> anyhow::Result<ExitCode> {
     }
 }
 
-fn cmd_record(seconds: u64, meeting: bool, resolution: Resolution, demo_annotations: bool, capture_only: bool) -> anyhow::Result<ExitCode> {
+fn cmd_sources(as_json: bool) -> anyhow::Result<ExitCode> {
+    let found = sources::discover()?;
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&found)?);
+        return Ok(ExitCode::SUCCESS);
+    }
+    println!("Displays:");
+    if found.displays.is_empty() {
+        println!("  (none)");
+    } else {
+        for d in &found.displays {
+            let main = if d.main { "  (main)" } else { "" };
+            let logical = if (d.width, d.height) != (d.pixel_width, d.pixel_height) {
+                format!(" ({}x{} pt)", d.width, d.height)
+            } else {
+                String::new()
+            };
+            println!("  {:<12} {:<32} {}x{}{}{}", d.id, d.name, d.pixel_width, d.pixel_height, logical, main);
+        }
+    }
+    println!("\nWindows:");
+    if found.windows.is_empty() {
+        println!("  (none)");
+    } else {
+        for w in &found.windows {
+            println!("  {:<12} {:<44} {}x{}", w.id, w.label(), w.pixel_width, w.pixel_height);
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_record(
+    seconds: u64,
+    meeting: bool,
+    resolution: Resolution,
+    display: Option<&str>,
+    window: Option<&str>,
+    demo_annotations: bool,
+    capture_only: bool,
+) -> anyhow::Result<ExitCode> {
     use agentrec_core::Mode;
     use agentrec_media::capture::{wall_us, Capture, CaptureConfig, FfmpegCapture, SegmentFiles};
     use agentrec_media::session::{RecordingSession, SegmentRecord, WallAnnotation};
     use agentrec_media::{ffmpeg, importer, pipeline};
     use std::time::Duration;
 
-    let cfg = CaptureConfig::from_env(meeting, resolution)?;
+    let (selection, strict) = match (display, window) {
+        (Some(d), None) => (SourceSelection::display(d, None), true),
+        (None, Some(w)) => (SourceSelection::window(w, None, None), true),
+        (None, None) => (SourceSelection::main_display(), false),
+        (Some(_), Some(_)) => anyhow::bail!("use either --display or --window, not both"),
+    };
+    let (cfg, fallback) = CaptureConfig::from_selection(&selection, meeting, resolution, strict)?;
+    if let Some(note) = fallback {
+        eprintln!("warning: {note}");
+    }
     let id = importer::new_id();
     let (created_at, local_stamp) = importer::now_stamps();
     let work_dir = pipeline::library_dir().join(".work").join(&id);
@@ -273,5 +335,22 @@ mod tests {
         }
 
         assert!(Cli::try_parse_from(["agentrec", "record", "--resolution", "4k"]).is_err());
+    }
+
+    #[test]
+    fn cli_parses_sources_and_display_or_window_flags() {
+        let s = Cli::try_parse_from(["agentrec", "sources"]).unwrap();
+        assert!(matches!(s.command, Command::Sources { json: false }));
+
+        let sj = Cli::try_parse_from(["agentrec", "sources", "--json"]).unwrap();
+        assert!(matches!(sj.command, Command::Sources { json: true }));
+
+        let d = Cli::try_parse_from(["agentrec", "record", "--display", "HDMI-1"]).unwrap();
+        assert!(matches!(d.command, Command::Record { display: Some(ref id), window: None, .. } if id == "HDMI-1"));
+
+        let w = Cli::try_parse_from(["agentrec", "record", "--window", "0x2a00003"]).unwrap();
+        assert!(matches!(w.command, Command::Record { display: None, window: Some(ref id), .. } if id == "0x2a00003"));
+
+        assert!(Cli::try_parse_from(["agentrec", "record", "--display", "1", "--window", "2"]).is_err());
     }
 }

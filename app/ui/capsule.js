@@ -1,4 +1,4 @@
-import { updateLogo, invoke, listen, fmtTime, meter } from "./api.js";
+import { updateLogo, invoke, listen, fmtTime, esc, meter } from "./api.js";
 
 const cap = document.getElementById("cap");
 const controls = document.getElementById("controls");
@@ -13,9 +13,10 @@ function elapsed() {
 }
 
 function sources() {
-	const parts = [setup?.display?.name || "Screen", "mic"];
+	const name = state.source_name || setup?.display?.name || "Screen";
+	const parts = [name, "mic"];
 	if (state.system_audio) parts.push("call audio");
-	return parts.join(" + ");
+	return esc(parts.join(" + "));
 }
 
 function levels() {
@@ -30,6 +31,7 @@ function render() {
 	const meeting = state.mode === "meeting";
 	const time = `<span class="time" id="time">${fmtTime(elapsed())}</span>`;
 	const nocall = state.system_audio && state.no_call_audio ? `<span class="nocall"><span class="i i-speaker"></span>No call audio</span>` : "";
+	const fallback = state.source_fallback ? `<span class="fallback-pill" title="${esc(state.source_fallback)}">Main display</span>` : "";
 	cap.className = "capsule dark";
 	switch (state.phase) {
 		case "countdown": {
@@ -50,7 +52,7 @@ function render() {
 		case "drawing": {
 			const drawing = state.phase === "drawing";
 			const mode = drawing ? "DRAWING" : meeting ? "MEETING" : "WALKTHROUGH";
-			controls.innerHTML = `<span class="i i-rec recdot"></span>${time}<span class="mode">${mode}</span><span class="vr"></span>${levels()}${nocall}<span class="grow"></span><span class="vr"></span>`
+			controls.innerHTML = `<span class="i i-rec recdot"></span>${time}<span class="mode">${mode}</span><span class="vr"></span>${levels()}${fallback}${nocall}<span class="grow"></span><span class="vr"></span>`
 				+ `<span class="btns">${btn("toggle_draw", "pen", drawing ? "on" : "", "Draw")}${btn("mark", "flag", "", "Mark this moment")}`
 				+ btn("toggle_overlay", "captions", state.overlay_visible ? "on" : "", "Transcript overlay")
 				+ `${btn("toggle_pause", "pause", "", "Pause")}${btn("stop_recording", "stop", "stop", "Stop and save")}</span>`;

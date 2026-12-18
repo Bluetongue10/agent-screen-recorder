@@ -648,16 +648,37 @@
         "width_px"
       ],
       "properties": {
+        "app": {
+          "description": "Owning application name when `kind` is `window`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "height_px": {
           "type": "integer",
           "format": "uint32",
           "minimum": 0.0
+        },
+        "id": {
+          "description": "Platform-specific display or window ID (e.g. macOS display/window ID, X11 monitor name or window hex ID).",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "kind": {
           "$ref": "#/definitions/SourceKind"
         },
         "name": {
           "type": "string"
+        },
+        "title": {
+          "description": "Window title when `kind` is `window`.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "width_px": {
           "type": "integer",

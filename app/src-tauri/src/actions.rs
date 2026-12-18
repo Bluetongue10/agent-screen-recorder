@@ -1,5 +1,5 @@
 use crate::state::*;
-use agentrec_core::Mode;
+use agentrec_core::{Mode, SourceKind};
 use agentrec_media::capture::{self, tail_raw, wall_us, Backend, Capture, CaptureConfig, FfmpegCapture, SegmentFiles};
 use agentrec_media::ffmpeg::rms_db;
 use agentrec_media::importer::{new_id, now_stamps};
@@ -7,6 +7,7 @@ use agentrec_media::live::{self, LiveSource};
 use agentrec_media::pipeline::{self, library_dir};
 use agentrec_media::recorder::{is_capturing, next, Input, Phase};
 use agentrec_media::session::{RecordingSession, WallAnnotation};
+use agentrec_media::sources::{self, ResolvedTarget, SourceSelection};
 use agentrec_media::transcribe::Engine;
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
@@ -56,8 +57,30 @@ pub fn show_panel(app: &AppHandle) {
     }
 }
 
-fn screen() -> (u32, u32) {
-    capture::screen_points()
+/// Logical `[x, y, width, height]` of the monitor hosting `selection` (or the main monitor).
+fn host_monitor_bounds(selection: &SourceSelection) -> [i32; 4] {
+    if let Ok(discovered) = sources::discover() {
+        let env_display = std::env::var("AGENTREC_DISPLAY").ok();
+        if let Ok(res) = sources::resolve_source(&discovered, selection, env_display.as_deref()) {
+            match res.target {
+                ResolvedTarget::Display(d) => return [d.x, d.y, d.width as i32, d.height as i32],
+                ResolvedTarget::Window(w) => {
+                    let cx = w.x + w.width as i32 / 2;
+                    let cy = w.y + w.height as i32 / 2;
+                    if let Some(d) = discovered
+                        .displays
+                        .iter()
+                        .find(|d| cx >= d.x && cx < d.x + d.width as i32 && cy >= d.y && cy < d.y + d.height as i32)
+                        .or_else(|| discovered.main_display())
+                    {
+                        return [d.x, d.y, d.width as i32, d.height as i32];
+                    }
+                }
+            }
+        }
+    }
+    let (sw, sh) = capture::screen_points();
+    [0, 0, sw as i32, sh as i32]
 }
 
 #[cfg(target_os = "macos")]
@@ -73,17 +96,19 @@ const DRAW_LEVEL: isize = 1000;
 /// The capsule and transcript stay clickable above the draw surface.
 const FLOAT_LEVEL: isize = 1001;
 
-fn ensure_capsule(app: &AppHandle) {
+fn ensure_capsule(app: &AppHandle, mon: [i32; 4]) {
     if win(app, "capsule").is_some() {
         return;
     }
-    let (sw, _) = screen();
+    let [mx, my, mw, _] = mon;
+    let x = mx as f64 + ((mw as f64 - 760.0) / 2.0).max(0.0);
+    let y = my as f64 + 16.0;
     let capsule = WebviewWindowBuilder::new(app, "capsule", WebviewUrl::App("capsule.html".into()))
         .title("agentrec capsule")
         .inner_size(760.0, 64.0)
         .min_inner_size(760.0, 64.0)
         .max_inner_size(760.0, 64.0)
-        .position(((sw as f64 - 760.0) / 2.0).max(0.0), 16.0)
+        .position(x, y)
         .decorations(false)
         .always_on_top(true)
         .skip_taskbar(true)
@@ -95,15 +120,15 @@ fn ensure_capsule(app: &AppHandle) {
     }
 }
 
-fn ensure_overlay(app: &AppHandle, layout: &str) {
+fn ensure_overlay(app: &AppHandle, layout: &str, mon: [i32; 4]) {
     if win(app, "overlay").is_some() {
         return;
     }
-    let (sw, sh) = screen();
+    let [mx, my, mw, mh] = mon;
     let (url, w, h, x, y) = if layout == "caption" {
-        ("overlay.html?layout=caption", 960.0, 120.0, (sw as f64 - 960.0) / 2.0, sh as f64 - 220.0)
+        ("overlay.html?layout=caption", 960.0, 120.0, mx as f64 + (mw as f64 - 960.0) / 2.0, my as f64 + mh as f64 - 220.0)
     } else {
-        ("overlay.html", 360.0, sh as f64 - 140.0, sw as f64 - 376.0, 96.0)
+        ("overlay.html", 360.0, (mh as f64 - 140.0).max(200.0), mx as f64 + mw as f64 - 376.0, my as f64 + 96.0)
     };
     let overlay = WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App(url.into()))
         .title("agentrec transcript")
@@ -198,7 +223,15 @@ fn start_countdown(app: &AppHandle, c: &mut Core) -> Result<()> {
     c.review_path = None;
     c.error = None;
     c.processing = None;
-    ensure_capsule(app);
+    c.source_fallback = None;
+    let mon = host_monitor_bounds(&c.settings.source);
+    if let Ok(discovered) = sources::discover() {
+        let env_display = std::env::var("AGENTREC_DISPLAY").ok();
+        if let Ok(res) = sources::resolve_source(&discovered, &c.settings.source, env_display.as_deref()) {
+            c.active_source_name = Some(res.target.name());
+        }
+    }
+    ensure_capsule(app, mon);
     if let Some(w) = win(app, "panel") {
         let _ = w.hide();
     }
@@ -229,7 +262,17 @@ fn begin_recording(app: &AppHandle, c: &mut Core) -> Result<()> {
         cap.show()?;
     }
     let meeting = c.settings.mode == Mode::Meeting;
-    let cfg = CaptureConfig::from_env(c.settings.system_audio, c.settings.resolution)?;
+    let (cfg, fallback) = CaptureConfig::from_selection(&c.settings.source, c.settings.system_audio, c.settings.resolution, false)?;
+    if let Some(reason) = &fallback {
+        c.source_fallback = Some(reason.clone());
+        c.settings.source = SourceSelection::main_display();
+        c.settings.save();
+        toast(app, "Fell back to main display", reason);
+    } else {
+        c.source_fallback = None;
+    }
+    c.active_source_name = Some(cfg.source_name());
+    let mon = host_monitor_bounds(&c.settings.source);
     let id = new_id();
     let (created_at, stamp) = now_stamps();
     let work_dir = library_dir().join(".work").join(&id);
@@ -263,7 +306,7 @@ fn begin_recording(app: &AppHandle, c: &mut Core) -> Result<()> {
     c.overlay_visible = c.settings.live;
     if c.overlay_visible {
         start_live(app, &mut rec);
-        ensure_overlay(app, &c.settings.overlay_layout.clone());
+        ensure_overlay(app, &c.settings.overlay_layout.clone(), mon);
     }
     c.no_call_audio = false;
     c.rec = Some(rec);
@@ -342,33 +385,64 @@ fn resume(c: &mut Core) -> Result<()> {
     start_segment(rec)
 }
 
-/// X11 freezes the screen and draws on a still grabbed at display size, which
-/// is burned into the video. ScreenCaptureKit leaves agentrec out of the video,
-/// so the draw surface is a transparent window over the live display. Both
-/// canvases are sized in video pixels, so annotations land in video pixels at
-/// every resolution and on Retina.
+/// X11 freezes the screen and draws on a still grabbed from the recorded source,
+/// which is burned into the video. ScreenCaptureKit leaves agentrec out of the
+/// video, so the draw surface is a transparent window aligned to the recorded
+/// display or window. Both canvases are sized in video pixels, so annotations
+/// land in video pixels at every resolution and on Retina.
 fn open_draw(app: &AppHandle, c: &mut Core) -> Result<()> {
     let rec = c.rec.as_mut().context("no recording")?;
     let d = rec.session.cfg.clone();
+    let [bx, by, bw, bh] = if d.source_kind == SourceKind::Window {
+        d.source_id.as_deref().and_then(sources::window_bounds).unwrap_or_else(|| d.logical_bounds())
+    } else {
+        d.logical_bounds()
+    };
+    let bw = bw.max(1) as f64;
+    let bh = bh.max(1) as f64;
     let url = format!("draw.html?w={}&h={}", d.width, d.height);
     let builder = match d.backend {
         Backend::X11 => {
             let (sw, sh) = d.source_size();
             rec.freeze_count += 1;
             let shot = rec.session.work_dir.join(format!("freeze-{:02}.png", rec.freeze_count));
-            agentrec_media::ffmpeg::run(&[
-                "-f", "x11grab", "-video_size", &format!("{sw}x{sh}"), "-i", &format!("{}+0,0", d.display),
-                "-frames:v", "1", "-update", "1", &shot.to_string_lossy(),
-            ])?;
-            let url = format!("{url}&shot={}", urlenc(&shot.to_string_lossy()));
-            WebviewWindowBuilder::new(app, "draw", WebviewUrl::App(url.into()))
-                .inner_size(sw as f64, sh as f64)
-                .fullscreen(true)
+            let shot_str = shot.to_string_lossy().into_owned();
+            let size_str = format!("{sw}x{sh}");
+            if d.source_kind == SourceKind::Window {
+                if let Some(wid) = d.source_id.as_deref() {
+                    agentrec_media::ffmpeg::run(&[
+                        "-f", "x11grab", "-window_id", wid, "-video_size", &size_str, "-i", &d.display,
+                        "-frames:v", "1", "-update", "1", &shot_str,
+                    ])?;
+                } else {
+                    let inp = format!("{}+{},{}", d.display, bx.max(0), by.max(0));
+                    agentrec_media::ffmpeg::run(&[
+                        "-f", "x11grab", "-video_size", &size_str, "-i", &inp,
+                        "-frames:v", "1", "-update", "1", &shot_str,
+                    ])?;
+                }
+            } else {
+                let inp = format!("{}+{},{}", d.display, bx.max(0), by.max(0));
+                agentrec_media::ffmpeg::run(&[
+                    "-f", "x11grab", "-video_size", &size_str, "-i", &inp,
+                    "-frames:v", "1", "-update", "1", &shot_str,
+                ])?;
+            }
+            let url = format!("{url}&shot={}", urlenc(&shot_str));
+            let full_x_screen = d.source_kind == SourceKind::Display
+                && bx == 0
+                && by == 0
+                && capture::display_size(&d.display) == Some((sw, sh));
+            let b = WebviewWindowBuilder::new(app, "draw", WebviewUrl::App(url.into())).inner_size(bw, bh);
+            if full_x_screen {
+                b.fullscreen(true)
+            } else {
+                b
+            }
         }
         Backend::ScreenCaptureKit => {
-            let (pw, ph) = screen();
             let b = WebviewWindowBuilder::new(app, "draw", WebviewUrl::App(url.into()))
-                .inner_size(pw as f64, ph as f64)
+                .inner_size(bw, bh)
                 .visible_on_all_workspaces(true);
             #[cfg(target_os = "macos")]
             let b = b.transparent(true).shadow(false);
@@ -377,7 +451,7 @@ fn open_draw(app: &AppHandle, c: &mut Core) -> Result<()> {
     };
     let w = builder
         .title("agentrec draw")
-        .position(0.0, 0.0)
+        .position(bx as f64, by as f64)
         .decorations(false)
         .resizable(false)
         .always_on_top(true)
@@ -493,10 +567,11 @@ pub fn toggle_overlay(app: &AppHandle) {
     }
     c.overlay_visible = !c.overlay_visible;
     let layout = c.settings.overlay_layout.clone();
+    let mon = host_monitor_bounds(&c.settings.source);
     let visible = c.overlay_visible;
     drop(c);
     if visible {
-        ensure_overlay(app, &layout);
+        ensure_overlay(app, &layout, mon);
         if let Some(w) = win(app, "overlay") {
             let _ = w.show();
         }
@@ -526,6 +601,8 @@ fn stop_and_process(app: &AppHandle, c: &mut Core) -> Result<()> {
     close(app, "overlay");
     close(app, "draw");
     show_panel(app);
+    c.active_source_name = None;
+    c.source_fallback = None;
     c.last_session_dir = Some(rec.session.work_dir.clone());
     spawn_processing(app, c, rec.session);
     Ok(())

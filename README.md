@@ -1,10 +1,25 @@
 # <img src="assets/logo/jt-1.svg" width="44" alt=""> agentrec
 
-Record your display, narrate a walkthrough, or capture both sides of a meeting. Draw on the frozen screen and mark moments while recording. Review the video, transcript, and key frames together, then use **Copy for agent** to share a local bundle path and task.
+Record a monitor or an open application window, narrate a walkthrough, or capture both sides of a meeting. Draw on the screen and mark moments while recording. Review the video, transcript, and key frames together, then use **Copy for agent** to share a local bundle path and task.
+
+## Choose a monitor or window
+
+agentrec automatically discovers connected monitors and open application windows (excluding its own windows, hidden or tiny windows, and desktop/panel windows):
+
+- **In the app.** Open the **Screen** card and switch between **Display** and **Window**. Use the picker below it to choose a monitor (showing name, resolution, and `Main`) or an application window (showing app name, title, and size), and click **↻** / **Refresh** after plugging in a display or opening a window. Your selection is saved in settings; if the chosen monitor or window is gone when recording starts, agentrec falls back to the main display and tells you. **Region** is disabled in this build.
+- **In the CLI.** List available sources and record one directly:
+
+```
+agentrec sources                 # list monitors and windows (--json for machine output)
+agentrec record --display <id>   # record a specific monitor (ID or name)
+agentrec record --window <id>    # record a specific window
+```
+
+The **Native**, **1080p** (default), and **720p** resolution presets scale the chosen monitor or window without upscaling. Each bundle records the captured source in `manifest.json` under `source` (`kind`, `id`, `name`, `width_px`, `height_px`, plus `app` and `title` for windows).
 
 ## Run on Linux X11
 
-See [the build notes](BUILD-NOTES.md) for dependencies, fixture audio, and test results. Start the app with `./scripts/run-linux.sh`. On first use, the app downloads the transcription model. Recordings stay in `~/Recordings/agentrec`.
+See [the build notes](BUILD-NOTES.md) for dependencies, fixture audio, and test results. Start the app with `./scripts/run-linux.sh`. On first use, the app downloads the transcription model. Recordings stay in `~/Recordings/agentrec`. Monitor discovery uses `xrandr --listmonitors` and window discovery uses `xprop` and `xwininfo`; capture uses `ffmpeg -f x11grab` (monitor coordinates for displays, `-window_id` for windows).
 
 Hold **Ctrl+Alt+Shift** and press **Space** to start or stop, **D** to draw, **M** to mark, **P** to pause or resume, and **T** to toggle the transcript. While drawing, use **B** for a box, **A** for an arrow, **P** for pen, **H** for highlighter, and **S** for spotlight. Press **Esc** to return to the live display.
 
@@ -32,7 +47,7 @@ This runs `cargo build --release --workspace` and `npx @tauri-apps/cli@2 build -
 
 On first use, the app downloads the transcription model (740 MB) to `~/Library/Application Support/agentrec/models`. Settings live in the same folder. Recordings stay in `~/Recordings/agentrec`, the same place as on Linux, so the CLI and docs read the same on both.
 
-Shortcuts are the same chord as on Linux: hold **⌃⌥⇧** (Control, Option, Shift) and press **Space**, **D**, **M**, **P**, **T** or **A**. agentrec leaves its own windows (panel, capsule, live transcript, draw toolbar) out of the capture, then composites your drawings and placed marks onto `video.mp4` during processing (manifest `"overlay": "composited"`). Key frames keep both inked (`frames/fNN.png`) and clean (`frames/fNN.clean.png`) copies. You can pick **Native**, **1080p** (default), or **720p** in the Screen card or pass `--resolution` to `agentrec record`.
+Shortcuts are the same chord as on Linux: hold **⌃⌥⇧** (Control, Option, Shift) and press **Space**, **D**, **M**, **P**, **T** or **A**. On macOS, monitor and window discovery and capture use ScreenCaptureKit (`SCContentFilter` for either a display or a single window). agentrec leaves its own windows (panel, capsule, live transcript, draw toolbar) out of the capture, aligns the draw surface to the chosen monitor or window, and composites your drawings and placed marks onto `video.mp4` during processing (manifest `"overlay": "composited"`). Key frames keep both inked (`frames/fNN.png`) and clean (`frames/fNN.clean.png`) copies. You can pick **Native**, **1080p** (default), or **720p** in the Screen card or pass `--resolution` to `agentrec record`.
 
 ### Manual test on a Mac
 

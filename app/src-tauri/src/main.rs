@@ -21,6 +21,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
             commands::get_setup,
+            commands::list_sources,
             commands::set_settings,
             commands::list_library,
             commands::open_bundle,

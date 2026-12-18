@@ -4,6 +4,7 @@ use agentrec_media::live::{LiveHandle, LiveSource};
 use agentrec_media::pipeline::Progress;
 use agentrec_media::recorder::Phase;
 use agentrec_media::session::RecordingSession;
+use agentrec_media::sources::SourceSelection;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -16,11 +17,20 @@ pub struct Settings {
     pub overlay_layout: String,
     #[serde(default)]
     pub resolution: Resolution,
+    #[serde(default)]
+    pub source: SourceSelection,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { mode: Mode::Walkthrough, system_audio: false, live: false, overlay_layout: "side".into(), resolution: Resolution::default() }
+        Settings {
+            mode: Mode::Walkthrough,
+            system_audio: false,
+            live: false,
+            overlay_layout: "side".into(),
+            resolution: Resolution::default(),
+            source: SourceSelection::default(),
+        }
     }
 }
 
@@ -64,6 +74,8 @@ pub struct AppState {
     pub levels: Levels,
     pub no_call_audio: bool,
     pub overlay_visible: bool,
+    pub source_name: Option<String>,
+    pub source_fallback: Option<String>,
     pub processing: Option<Progress>,
     pub review_path: Option<String>,
     pub error: Option<ErrorInfo>,
@@ -101,6 +113,8 @@ pub struct Core {
     pub levels: Levels,
     pub no_call_audio: bool,
     pub overlay_visible: bool,
+    pub active_source_name: Option<String>,
+    pub source_fallback: Option<String>,
     pub processing: Option<Progress>,
     pub review_path: Option<PathBuf>,
     pub error: Option<ErrorInfo>,
@@ -118,6 +132,8 @@ impl Core {
             levels: Levels { mic: 0.0, system: 0.0 },
             no_call_audio: false,
             overlay_visible: true,
+            active_source_name: None,
+            source_fallback: None,
             processing: None,
             review_path: None,
             error: None,
@@ -137,9 +153,30 @@ impl Core {
             levels: self.levels.clone(),
             no_call_audio: self.no_call_audio,
             overlay_visible: self.overlay_visible,
+            source_name: self.rec.as_ref().map(|r| r.session.cfg.source_name()).or_else(|| self.active_source_name.clone()),
+            source_fallback: self.source_fallback.clone(),
             processing: self.processing.clone(),
             review_path: self.review_path.as_ref().map(|p| p.to_string_lossy().into_owned()),
             error: self.error.clone(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_round_trip_source_selection_and_load_legacy_json() {
+        let legacy = r#"{"mode":"walkthrough","system_audio":false,"live":false,"overlay_layout":"side","resolution":"720p"}"#;
+        let s: Settings = serde_json::from_str(legacy).unwrap();
+        assert_eq!(s.resolution, Resolution::P720);
+        assert_eq!(s.source, SourceSelection::main_display());
+
+        let mut next = s;
+        next.source = SourceSelection::window("4123", Some("Safari".into()), Some("Checkout".into()));
+        let json = serde_json::to_string(&next).unwrap();
+        let back: Settings = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.source, next.source);
     }
 }

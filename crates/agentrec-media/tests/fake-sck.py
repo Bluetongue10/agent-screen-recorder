@@ -5,6 +5,7 @@ import math, os, sys, threading, time
 args = sys.argv[1:]
 assert args[0] == "capture", args
 opt = {args[i][2:]: args[i + 1] for i in range(1, len(args) - 1, 2)}
+assert ("display" in opt) ^ ("window" in opt), opt
 w, h, fps, t0 = int(opt["width"]), int(opt["height"]), int(opt["fps"]), int(opt["start-us"]) / 1e6
 stop = threading.Event()
 stop_at = [None]

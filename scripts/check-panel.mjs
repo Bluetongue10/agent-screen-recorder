@@ -74,6 +74,45 @@ await runChecks(positionals[0] ?? join(import.meta.dirname, "../app/ui"), async 
 	check(l.overlaps.length === 0 && l.outside.length === 0, `720p at 1280×800: the layout still fits${[...l.overlaps, ...l.outside].map((o) => ` [${o}]`).join("")}`);
 	if (opts.shots) await screenshot(join(opts.shots, "panel-resolution-720p.png"));
 
+	// Source discovery picker: displays, windows, refresh, resolution scaling, and Region disabled
+	await open("index.html?phase=idle", PANEL);
+	const regionDisabled = await evaluate(`(() => {
+		const card = ${screenCard};
+		const region = [...card.querySelectorAll('[role="tablist"] > *')].find((el) => el.textContent.trim() === "Region");
+		return region && region.tagName === "SPAN" && region.getAttribute("title") === "Not in this build";
+	})()`);
+	check(regionDisabled, "Region stays disabled in the Screen card");
+
+	await evaluate(`${screenCard}.querySelector('[data-act="toggle-source-picker"]').click(), true`);
+	const dispOpts = await evaluate(`[...document.querySelectorAll(".source-pop [data-pick-display]")].map((b) => ({ id: b.dataset.pickDisplay, text: b.textContent.trim() }))`);
+	check(dispOpts.length === 2 && dispOpts.some((d) => d.text.includes("Built-in Retina Display") && d.text.includes("Main")) && dispOpts.some((d) => d.text.includes("Studio Display")), `display picker lists all discovered monitors (${dispOpts.map((d) => d.id).join(", ")})`);
+	await evaluate(`document.querySelector('.source-pop [data-pick-display="2"]').click(), true`);
+	const afterDisp = await picker();
+	const dispName = await evaluate(`${screenCard}.querySelector(".name").textContent`);
+	check(dispName === "Studio Display", `picking Studio Display updates the Screen card name (${dispName})`);
+	check(afterDisp.dims === "1920×1080 · 30 fps", `1080p scales the 5120×2880 Studio Display to 1920×1080 (${afterDisp.dims})`);
+	const savedDisp = await evaluate(`import("./api.js").then((api) => api.invoke("get_setup")).then((s) => s.settings.source)`);
+	check(savedDisp?.kind === "display" && savedDisp?.id === "2", `display choice is persisted in settings (${JSON.stringify(savedDisp)})`);
+
+	await evaluate(`${screenCard}.querySelector('[data-source-kind="window"]').click(), true`);
+	if (opts.shots) await screenshot(join(opts.shots, "panel-window-picker.png"));
+	const winOpts = await evaluate(`[...document.querySelectorAll(".source-pop [data-pick-window]")].map((b) => ({ id: b.dataset.pickWindow, text: b.textContent.trim() }))`);
+	check(winOpts.length === 3 && winOpts.some((w) => w.text.includes("Safari") && w.text.includes("Checkout")) && winOpts.some((w) => w.text.includes("Terminal")), `window picker lists discovered windows with app names and titles (${winOpts.length})`);
+	await evaluate(`document.querySelector('.source-pop [data-pick-window="4201"]').click(), true`);
+	const afterWin = await picker();
+	const winName = await evaluate(`${screenCard}.querySelector(".name").textContent`);
+	check(winName === "Terminal — zsh — cargo test", `picking a window updates the Screen card name (${winName})`);
+	check(afterWin.dims === "960×640 · 30 fps", `a 960×640 window never upscales under 1080p (${afterWin.dims})`);
+	const savedWin = await evaluate(`import("./api.js").then((api) => api.invoke("get_setup")).then((s) => s.settings.source)`);
+	check(savedWin?.kind === "window" && savedWin?.id === "4201", `window choice is persisted in settings (${JSON.stringify(savedWin)})`);
+	const lw = await layout();
+	check(lw.overlaps.length === 0 && lw.outside.length === 0, `window mode at 1280×800: no idle blocks overlap${[...lw.overlaps, ...lw.outside].map((o) => ` [${o}]`).join("")}`);
+	if (opts.shots) await screenshot(join(opts.shots, "panel-window-selected.png"));
+
+	await evaluate(`${screenCard}.querySelector('[data-act="refresh-sources"]').click(), true`);
+	await waitFor(`document.querySelector(".toast")?.textContent.includes("Sources refreshed")`, "refresh sources toast");
+	check(true, "refresh action reloads discovered sources and confirms with a toast");
+
 	await viewport(960, 640);
 	for (const mode of ["walkthrough", "meeting"]) {
 		await open(`index.html?phase=idle&mode=${mode}`, PANEL);

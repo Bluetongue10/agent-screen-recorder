@@ -3,7 +3,8 @@
 //! the `agentrec-sck` helper feeds ScreenCaptureKit video, system audio and the
 //! microphone to ffmpeg through FIFOs. Both write the same segment files.
 
-use agentrec_core::Overlay;
+use crate::sources::{self, ResolvedTarget, SourceSelection};
+use agentrec_core::{Overlay, Source, SourceKind};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Write};
@@ -36,18 +37,37 @@ impl Backend {
     }
 }
 
+fn default_source_kind() -> SourceKind {
+    SourceKind::Display
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CaptureConfig {
     #[serde(default)]
     pub backend: Backend,
-    /// The X display, or the macOS display ID.
+    /// The X display (e.g. `:0`), or the macOS display ID.
     pub display: String,
     #[serde(default)]
     pub display_name: Option<String>,
+    /// What kind of source is captured (`display` or `window`).
+    #[serde(default = "default_source_kind")]
+    pub source_kind: SourceKind,
+    /// Platform ID of the captured display or window.
+    #[serde(default)]
+    pub source_id: Option<String>,
+    /// Owning app name when `source_kind` is `window`.
+    #[serde(default)]
+    pub source_app: Option<String>,
+    /// Window title when `source_kind` is `window`.
+    #[serde(default)]
+    pub source_title: Option<String>,
+    /// Logical coordinates `[x, y, width, height]` (macOS points, Linux X11 pixels).
+    #[serde(default)]
+    pub source_bounds: Option<[i32; 4]>,
     /// Video size in pixels.
     pub width: u32,
     pub height: u32,
-    /// Display size in pixels before scaling, when it differs from the video.
+    /// Source size in physical pixels before scaling, when it differs from the video.
     #[serde(default)]
     pub source_px: Option<[u32; 2]>,
     pub fps: u32,
@@ -83,60 +103,129 @@ impl CaptureConfig {
         self.display_name.clone().unwrap_or_else(|| self.display.clone())
     }
 
-    #[cfg(target_os = "macos")]
-    pub fn from_env(system_audio: bool, resolution: Resolution) -> Result<Self> {
-        let fake_mic = fake_mic_from_env()?;
-        let info = sck::info()?;
-        anyhow::ensure!(info.screen, "{}", sck::SCREEN_PERMISSION);
-        let d = info.chosen_display().context("no display found")?;
-        let (width, height) = resolution.video_size(d.pixel_width, d.pixel_height);
-        let mic_label = match &fake_mic {
-            Some(p) => fake_mic_label(p),
-            None if info.mic_name.is_empty() => "default microphone".into(),
-            None => info.mic_name.clone(),
-        };
-        Ok(CaptureConfig {
-            backend: Backend::ScreenCaptureKit,
-            display: d.id.to_string(),
-            display_name: Some(d.name.clone()),
-            width,
-            height,
-            source_px: Some([d.pixel_width, d.pixel_height]),
-            fps: 30,
-            mic: String::new(),
-            mic_label,
-            fake_mic,
-            system: system_audio.then(|| "ScreenCaptureKit system audio".into()),
-        })
+    /// Logical `[x, y, width, height]` of the source for positioning the draw
+    /// surface (macOS points, Linux X11 pixels).
+    pub fn logical_bounds(&self) -> [i32; 4] {
+        if let Some(b) = self.source_bounds {
+            return b;
+        }
+        let (w, h) = self.source_size();
+        [0, 0, w as i32, h as i32]
     }
 
-    #[cfg(not(target_os = "macos"))]
+    pub fn manifest_source(&self) -> Source {
+        let (width_px, height_px) = self.source_size();
+        Source {
+            kind: self.source_kind,
+            name: self.source_name(),
+            width_px,
+            height_px,
+            id: self.source_id.clone().or_else(|| Some(self.display.clone())),
+            app: self.source_app.clone(),
+            title: self.source_title.clone(),
+        }
+    }
+
     pub fn from_env(system_audio: bool, resolution: Resolution) -> Result<Self> {
-        let display = std::env::var("DISPLAY").unwrap_or_else(|_| ":0".into());
-        let (sw, sh) = display_size(&display).unwrap_or((1920, 1080));
-        let (width, height) = resolution.video_size(sw, sh);
-        let fake_mic = fake_mic_from_env()?;
-        let (mic, mic_label) = match &fake_mic {
-            Some(p) => (String::new(), fake_mic_label(p)),
-            None => {
-                let src = pactl_default("Default Source").unwrap_or_else(|| "default".into());
-                (src.clone(), src)
-            }
-        };
-        let system = system_audio.then(|| format!("{}.monitor", pactl_default("Default Sink").unwrap_or_else(|| "@DEFAULT_SINK@".into())));
-        Ok(CaptureConfig {
-            backend: Backend::X11,
+        let (cfg, _) = Self::from_selection(&SourceSelection::main_display(), system_audio, resolution, false)?;
+        Ok(cfg)
+    }
+
+    /// Resolve `selection` against live discovered sources and build a `CaptureConfig`.
+    /// When `strict` is false, a missing saved monitor or window falls back to the main
+    /// display and returns a human-readable fallback notice.
+    pub fn from_selection(
+        selection: &SourceSelection,
+        system_audio: bool,
+        resolution: Resolution,
+        strict: bool,
+    ) -> Result<(Self, Option<String>)> {
+        #[cfg(target_os = "macos")]
+        {
+            let fake_mic = fake_mic_from_env()?;
+            let info = sck::info()?;
+            anyhow::ensure!(info.screen, "{}", sck::SCREEN_PERMISSION);
+            let discovered = sources::sources_from_sck_info(&info, Some(std::process::id()));
+            let (target, fallback) = if strict {
+                (sources::resolve_strict(&discovered, selection)?, None)
+            } else {
+                let env_display = std::env::var("AGENTREC_DISPLAY").ok();
+                let res = sources::resolve_source(&discovered, selection, env_display.as_deref())?;
+                (res.target, res.fallback_reason)
+            };
+            let mic_label = match &fake_mic {
+                Some(p) => fake_mic_label(p),
+                None if info.mic_name.is_empty() => "default microphone".into(),
+                None => info.mic_name.clone(),
+            };
+            let cfg = Self::build_for_target(
+                Backend::ScreenCaptureKit,
+                target.id().to_string(),
+                &target,
+                resolution,
+                String::new(),
+                mic_label,
+                fake_mic,
+                system_audio.then(|| "ScreenCaptureKit system audio".into()),
+            );
+            Ok((cfg, fallback))
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let x_display = std::env::var("DISPLAY").unwrap_or_else(|_| ":0".into());
+            let discovered = sources::discover_x11(&x_display, Some(std::process::id()));
+            let (target, fallback) = if strict {
+                (sources::resolve_strict(&discovered, selection)?, None)
+            } else {
+                let env_display = std::env::var("AGENTREC_DISPLAY").ok();
+                let res = sources::resolve_source(&discovered, selection, env_display.as_deref())?;
+                (res.target, res.fallback_reason)
+            };
+            let fake_mic = fake_mic_from_env()?;
+            let (mic, mic_label) = match &fake_mic {
+                Some(p) => (String::new(), fake_mic_label(p)),
+                None => {
+                    let src = pactl_default("Default Source").unwrap_or_else(|| "default".into());
+                    (src.clone(), src)
+                }
+            };
+            let system = system_audio.then(|| format!("{}.monitor", pactl_default("Default Sink").unwrap_or_else(|| "@DEFAULT_SINK@".into())));
+            let cfg = Self::build_for_target(Backend::X11, x_display, &target, resolution, mic, mic_label, fake_mic, system);
+            Ok((cfg, fallback))
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn build_for_target(
+        backend: Backend,
+        display: String,
+        target: &ResolvedTarget,
+        resolution: Resolution,
+        mic: String,
+        mic_label: String,
+        fake_mic: Option<PathBuf>,
+        system: Option<String>,
+    ) -> Self {
+        let (pw, ph) = target.pixel_size();
+        let (width, height) = resolution.video_size(pw, ph);
+        CaptureConfig {
+            backend,
             display,
-            display_name: None,
+            display_name: Some(target.name()),
+            source_kind: target.kind(),
+            source_id: Some(target.id().to_string()),
+            source_app: target.app().map(str::to_string),
+            source_title: target.title().map(str::to_string),
+            source_bounds: Some(target.logical_bounds()),
             width,
             height,
-            source_px: Some([sw, sh]),
+            source_px: Some([pw, ph]),
             fps: 30,
             mic,
             mic_label,
             fake_mic,
             system,
-        })
+        }
     }
 }
 
@@ -231,6 +320,27 @@ pub mod sck {
         pub id: u32,
         pub main: bool,
         pub name: String,
+        #[serde(default)]
+        pub x: i32,
+        #[serde(default)]
+        pub y: i32,
+        pub width: u32,
+        pub height: u32,
+        pub pixel_width: u32,
+        pub pixel_height: u32,
+    }
+
+    #[derive(Debug, Clone, Deserialize)]
+    pub struct Window {
+        pub id: u32,
+        pub app: String,
+        pub title: String,
+        #[serde(default)]
+        pub pid: Option<u32>,
+        #[serde(default)]
+        pub x: i32,
+        #[serde(default)]
+        pub y: i32,
         pub width: u32,
         pub height: u32,
         pub pixel_width: u32,
@@ -244,6 +354,8 @@ pub mod sck {
         pub mic: String,
         pub mic_name: String,
         pub displays: Vec<Display>,
+        #[serde(default)]
+        pub windows: Vec<Window>,
     }
 
     impl Info {
@@ -271,7 +383,10 @@ pub mod sck {
     }
 
     fn run(cmd: &str) -> Result<Info> {
-        let out = Command::new(helper()).arg(cmd).output().with_context(|| format!("run {}", helper().display()))?;
+        let out = Command::new(helper())
+            .args([cmd, "--exclude-pid", &std::process::id().to_string()])
+            .output()
+            .with_context(|| format!("run {}", helper().display()))?;
         anyhow::ensure!(out.status.success(), "agentrec-sck {cmd}: {}", String::from_utf8_lossy(&out.stderr).trim());
         serde_json::from_slice(&out.stdout).context("parse agentrec-sck output")
     }
@@ -377,12 +492,25 @@ impl FfmpegCapture {
                 s("-video_size"), format!("{}x{}", c.width, c.height), s("-framerate"), c.fps.to_string(),
                 s("-i"), sck_fifo(f, "video").to_string_lossy().into_owned(),
             ]);
+        } else if c.source_kind == SourceKind::Window {
+            let (sw, sh) = c.source_size();
+            let mut input = vec![
+                s("-thread_queue_size"), s("1024"), s("-f"), s("x11grab"), s("-framerate"), c.fps.to_string(),
+            ];
+            if let Some(wid) = &c.source_id {
+                input.extend([s("-window_id"), wid.clone(), s("-video_size"), format!("{sw}x{sh}"), s("-draw_mouse"), s("1"), s("-i"), c.display.clone()]);
+            } else {
+                let (ox, oy) = c.source_bounds.map(|[x, y, _, _]| (x.max(0), y.max(0))).unwrap_or((0, 0));
+                input.extend([s("-video_size"), format!("{sw}x{sh}"), s("-draw_mouse"), s("1"), s("-i"), format!("{}+{ox},{oy}", c.display)]);
+            }
+            a.extend(input);
         } else {
             let (sw, sh) = c.source_size();
+            let (ox, oy) = c.source_bounds.map(|[x, y, _, _]| (x.max(0), y.max(0))).unwrap_or((0, 0));
             a.extend([
                 s("-thread_queue_size"), s("1024"), s("-f"), s("x11grab"), s("-framerate"), c.fps.to_string(),
                 s("-video_size"), format!("{sw}x{sh}"), s("-draw_mouse"), s("1"),
-                s("-i"), format!("{}+0,0", c.display),
+                s("-i"), format!("{}+{ox},{oy}", c.display),
             ]);
         }
         let mic_input = match &c.fake_mic {
@@ -514,14 +642,38 @@ impl Capture for FfmpegCapture {
 }
 
 impl FfmpegCapture {
-    fn start_helper(&mut self, tracks: &[(&str, PathBuf)], t0: u64, log: std::fs::File) -> Result<()> {
+    fn helper_args(&self, tracks: &[(&str, PathBuf)], t0: u64) -> Vec<String> {
         let c = &self.cfg;
-        let mut cmd = Command::new(sck::helper());
-        cmd.args(["capture", "--display", &c.display, "--width", &c.width.to_string(), "--height", &c.height.to_string()])
-            .args(["--fps", &c.fps.to_string(), "--start-us", &t0.to_string(), "--exclude-pid", &std::process::id().to_string()]);
-        for (track, fifo) in tracks {
-            cmd.arg(format!("--{track}")).arg(fifo);
+        let mut args = vec!["capture".to_string()];
+        if c.source_kind == SourceKind::Window {
+            let wid = c.source_id.as_deref().unwrap_or(&c.display);
+            args.extend(["--window".into(), wid.to_string()]);
+        } else {
+            let did = c.source_id.as_deref().unwrap_or(&c.display);
+            args.extend(["--display".into(), did.to_string()]);
         }
+        args.extend([
+            "--width".into(),
+            c.width.to_string(),
+            "--height".into(),
+            c.height.to_string(),
+            "--fps".into(),
+            c.fps.to_string(),
+            "--start-us".into(),
+            t0.to_string(),
+            "--exclude-pid".into(),
+            std::process::id().to_string(),
+        ]);
+        for (track, fifo) in tracks {
+            args.push(format!("--{track}"));
+            args.push(fifo.to_string_lossy().into_owned());
+        }
+        args
+    }
+
+    fn start_helper(&mut self, tracks: &[(&str, PathBuf)], t0: u64, log: std::fs::File) -> Result<()> {
+        let mut cmd = Command::new(sck::helper());
+        cmd.args(self.helper_args(tracks, t0));
         let mut child = cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -629,6 +781,11 @@ mod tests {
             backend,
             display: if backend == Backend::X11 { ":12".into() } else { "1".into() },
             display_name: None,
+            source_kind: SourceKind::Display,
+            source_id: None,
+            source_app: None,
+            source_title: None,
+            source_bounds: None,
             width: 1920,
             height: 1200,
             source_px: None,
@@ -729,5 +886,95 @@ mod tests {
         let a = FfmpegCapture::new(c, "/w/log".into()).args(&f);
         assert!(a.windows(2).any(|w| w[0] == "-video_size" && w[1] == "1920x1200"), "x11grab captures full source: {a:?}");
         assert!(a.windows(2).any(|w| w[0] == "-vf" && w[1] == "scale=1280:800"), "ffmpeg scales to target: {a:?}");
+    }
+
+    #[test]
+    fn x11_monitor_offset_and_window_id_args_and_scaling() {
+        use crate::sources::{DisplaySource, WindowSource};
+
+        let mon = ResolvedTarget::Display(DisplaySource {
+            id: "DP-1".into(),
+            name: "DP-1".into(),
+            main: false,
+            x: 1920,
+            y: 0,
+            width: 2560,
+            height: 1440,
+            pixel_width: 2560,
+            pixel_height: 1440,
+        });
+        let c = CaptureConfig::build_for_target(Backend::X11, ":1".into(), &mon, Resolution::P1080, "mic".into(), "mic".into(), None, None);
+        assert_eq!((c.width, c.height), (1920, 1080));
+        let f = SegmentFiles::in_dir(Path::new("/w"), 1, false);
+        let a = FfmpegCapture::new(c.clone(), "/w/log".into()).args(&f);
+        assert!(a.windows(2).any(|w| w[0] == "-i" && w[1] == ":1+1920,0"), "secondary monitor offset: {a:?}");
+        assert!(a.windows(2).any(|w| w[0] == "-video_size" && w[1] == "2560x1440"));
+        assert!(a.windows(2).any(|w| w[0] == "-vf" && w[1] == "scale=1920:1080"));
+        let ms = c.manifest_source();
+        assert_eq!(ms.kind, SourceKind::Display);
+        assert_eq!(ms.id.as_deref(), Some("DP-1"));
+        assert_eq!(ms.name, "DP-1");
+        assert_eq!((ms.width_px, ms.height_px), (2560, 1440));
+        assert!(ms.app.is_none() && ms.title.is_none());
+
+        let win = ResolvedTarget::Window(WindowSource {
+            id: "0x2a00003".into(),
+            app: "Brave-browser".into(),
+            title: "Checkout".into(),
+            x: 66,
+            y: 32,
+            width: 1441,
+            height: 901,
+            pixel_width: 1441,
+            pixel_height: 901,
+            pid: Some(42),
+        });
+        let c = CaptureConfig::build_for_target(Backend::X11, ":1".into(), &win, Resolution::P720, "mic".into(), "mic".into(), None, None);
+        assert_eq!((c.width, c.height), (1280, 800));
+        let a = FfmpegCapture::new(c.clone(), "/w/log".into()).args(&f);
+        assert!(a.windows(2).any(|w| w[0] == "-window_id" && w[1] == "0x2a00003"), "window id passed to x11grab: {a:?}");
+        assert!(a.windows(2).any(|w| w[0] == "-i" && w[1] == ":1"));
+        assert!(a.windows(2).any(|w| w[0] == "-vf" && w[1] == "scale=1280:800"));
+        let ms = c.manifest_source();
+        assert_eq!(ms.kind, SourceKind::Window);
+        assert_eq!(ms.id.as_deref(), Some("0x2a00003"));
+        assert_eq!(ms.name, "Brave-browser — Checkout");
+        assert_eq!(ms.app.as_deref(), Some("Brave-browser"));
+        assert_eq!(ms.title.as_deref(), Some("Checkout"));
+        assert_eq!((ms.width_px, ms.height_px), (1441, 901));
+    }
+
+    #[test]
+    fn sck_helper_args_switch_between_display_and_window() {
+        use crate::sources::WindowSource;
+
+        let tracks = vec![("video", PathBuf::from("/w/seg-001.video.fifo"))];
+        let d_cfg = cfg(Backend::ScreenCaptureKit, false);
+        let d_args = FfmpegCapture::new(d_cfg, "/w/log".into()).helper_args(&tracks, 12345);
+        assert!(d_args.windows(2).any(|w| w[0] == "--display" && w[1] == "1"));
+        assert!(!d_args.iter().any(|x| x == "--window"));
+
+        let win = ResolvedTarget::Window(WindowSource {
+            id: "4123".into(),
+            app: "Safari".into(),
+            title: "Docs".into(),
+            x: 100,
+            y: 80,
+            width: 1200,
+            height: 800,
+            pixel_width: 2400,
+            pixel_height: 1600,
+            pid: Some(99),
+        });
+        let w_cfg = CaptureConfig::build_for_target(Backend::ScreenCaptureKit, "4123".into(), &win, Resolution::P1080, String::new(), "mic".into(), None, None);
+        assert_eq!((w_cfg.width, w_cfg.height), (1920, 1280));
+        let w_args = FfmpegCapture::new(w_cfg.clone(), "/w/log".into()).helper_args(&tracks, 12345);
+        assert!(w_args.windows(2).any(|w| w[0] == "--window" && w[1] == "4123"), "{w_args:?}");
+        assert!(!w_args.iter().any(|x| x == "--display"));
+        let ms = w_cfg.manifest_source();
+        assert_eq!(ms.kind, SourceKind::Window);
+        assert_eq!(ms.id.as_deref(), Some("4123"));
+        assert_eq!(ms.app.as_deref(), Some("Safari"));
+        assert_eq!(ms.title.as_deref(), Some("Docs"));
     }
 }

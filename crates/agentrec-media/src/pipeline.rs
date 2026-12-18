@@ -476,7 +476,7 @@ pub fn process(
         mode: s.mode,
         recorder: Recorder { version: env!("CARGO_PKG_VERSION").into(), os: os_name(), capture: s.cfg.backend.label().into(), extra: Default::default() },
         video: Video { file: "video.mp4".into(), width: s.cfg.width, height: s.cfg.height, fps: s.cfg.fps, overlay: s.cfg.backend.overlay(), subtitles: None, extra: Default::default() },
-        source: Some(Source { kind: SourceKind::Display, name: s.cfg.source_name(), width_px: s.cfg.source_size().0, height_px: s.cfg.source_size().1 }),
+        source: Some(s.cfg.manifest_source()),
         audio: Audio { tracks: audio_tracks },
         transcript: TranscriptRef { file: "transcript.json".into(), language: "en".into(), granularity: Granularity::Word },
         captions: None,

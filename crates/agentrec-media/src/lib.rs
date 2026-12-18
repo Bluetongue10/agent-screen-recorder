@@ -5,6 +5,7 @@ pub mod live;
 pub mod pipeline;
 pub mod recorder;
 pub mod session;
+pub mod sources;
 pub mod transcribe;
 
 use std::path::PathBuf;

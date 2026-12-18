@@ -1,8 +1,8 @@
 // agentrec-sck: the macOS capture source for agentrec.
 //
-//   agentrec-sck info      JSON with permissions, microphone and displays
-//   agentrec-sck request   ask for Screen Recording and Microphone access, then print info
-//   agentrec-sck capture --display ID --width W --height H --fps N --start-us T0
+//   agentrec-sck info [--exclude-pid PID]     JSON with permissions, microphone, displays and windows
+//   agentrec-sck request [--exclude-pid PID]  ask for Screen Recording and Microphone access, then print info
+//   agentrec-sck capture (--display ID | --window ID) --width W --height H --fps N --start-us T0
 //                        --video FIFO [--mic FIFO] [--system FIFO] [--exclude-pid PID]
 //
 // capture writes raw NV12 frames at a constant rate starting at wall time T0, and
@@ -47,7 +47,16 @@ func micStatus() -> String {
     }
 }
 
-func displays() -> [[String: Any]] {
+struct DisplayGeom {
+    let x: Double
+    let y: Double
+    let width: Double
+    let height: Double
+    let scale: Double
+    let main: Bool
+}
+
+func displayGeoms() -> ([[String: Any]], [DisplayGeom]) {
     var count: UInt32 = 0
     CGGetActiveDisplayList(0, nil, &count)
     var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
@@ -58,23 +67,101 @@ func displays() -> [[String: Any]] {
             names[CGDirectDisplayID(n.uint32Value)] = screen.localizedName
         }
     }
-    return ids.map { id in
+    var dicts: [[String: Any]] = []
+    var geoms: [DisplayGeom] = []
+    for id in ids {
         let b = CGDisplayBounds(id)
         let mode = CGDisplayCopyDisplayMode(id)
-        return [
-            "id": Int(id), "main": CGDisplayIsMain(id) != 0, "name": names[id] ?? "Display \(id)",
+        let pw = mode?.pixelWidth ?? Int(b.width)
+        let ph = mode?.pixelHeight ?? Int(b.height)
+        let isMain = CGDisplayIsMain(id) != 0
+        dicts.append([
+            "id": Int(id), "main": isMain, "name": names[id] ?? "Display \(id)",
             "x": Int(b.origin.x), "y": Int(b.origin.y), "width": Int(b.width), "height": Int(b.height),
-            "pixel_width": mode?.pixelWidth ?? Int(b.width), "pixel_height": mode?.pixelHeight ?? Int(b.height),
-        ]
+            "pixel_width": pw, "pixel_height": ph,
+        ])
+        let scale = b.width > 0 ? Double(pw) / Double(b.width) : 1.0
+        geoms.append(DisplayGeom(x: b.origin.x, y: b.origin.y, width: b.width, height: b.height, scale: scale, main: isMain))
     }
+    return (dicts, geoms)
 }
 
-func info() -> [String: Any] {
-    [
+func scaleForFrame(_ frame: CGRect, geoms: [DisplayGeom]) -> Double {
+    let cx = frame.midX
+    let cy = frame.midY
+    if let hit = geoms.first(where: { cx >= $0.x && cx < $0.x + $0.width && cy >= $0.y && cy < $0.y + $0.height }) {
+        return hit.scale
+    }
+    return geoms.first(where: { $0.main })?.scale ?? geoms.first?.scale ?? 1.0
+}
+
+let excludedBundles: Set<String> = [
+    "dev.agentrec.app",
+    "com.apple.dock",
+    "com.apple.WindowManager",
+    "com.apple.controlcenter",
+    "com.apple.notificationcenterui",
+    "com.apple.SystemUIServer",
+    "com.apple.Spotlight",
+    "com.apple.loginwindow",
+    "com.apple.screencaptureui",
+]
+
+func shareableWindows(geoms: [DisplayGeom], excludePid: Int32?) -> [[String: Any]] {
+    guard CGPreflightScreenCaptureAccess() else { return [] }
+    let myPid = ProcessInfo.processInfo.processIdentifier
+    var result: [[String: Any]] = []
+    let sem = DispatchSemaphore(value: 0)
+    Task.detached {
+        defer { sem.signal() }
+        do {
+            let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+            var out: [[String: Any]] = []
+            for w in content.windows {
+                guard w.isOnScreen, w.windowLayer == 0 else { continue }
+                guard w.frame.width >= 120, w.frame.height >= 80 else { continue }
+                guard let app = w.owningApplication else { continue }
+                if app.processID == myPid { continue }
+                if let ex = excludePid, app.processID == ex { continue }
+                if excludedBundles.contains(app.bundleIdentifier) { continue }
+                let appName = app.applicationName.trimmingCharacters(in: .whitespacesAndNewlines)
+                let lowerApp = appName.lowercased()
+                if lowerApp == "agentrec" || lowerApp == "agentrec-app" { continue }
+                let title = (w.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if title.isEmpty { continue }
+                let scale = scaleForFrame(w.frame, geoms: geoms)
+                let pw = max(Int((w.frame.width * scale).rounded()), 1)
+                let ph = max(Int((w.frame.height * scale).rounded()), 1)
+                out.append([
+                    "id": Int(w.windowID),
+                    "app": appName,
+                    "title": title,
+                    "pid": Int(app.processID),
+                    "x": Int(w.frame.origin.x.rounded()),
+                    "y": Int(w.frame.origin.y.rounded()),
+                    "width": Int(w.frame.width.rounded()),
+                    "height": Int(w.frame.height.rounded()),
+                    "pixel_width": pw,
+                    "pixel_height": ph,
+                ])
+            }
+            result = out
+        } catch {
+            log("list windows: \(error.localizedDescription)")
+        }
+    }
+    _ = sem.wait(timeout: .now() + 5.0)
+    return result
+}
+
+func info(excludePid: Int32? = nil) -> [String: Any] {
+    let (displayList, geoms) = displayGeoms()
+    return [
         "screen": CGPreflightScreenCaptureAccess(),
         "mic": micStatus(),
         "mic_name": AVCaptureDevice.default(for: .audio)?.localizedName ?? "",
-        "displays": displays(),
+        "displays": displayList,
+        "windows": shareableWindows(geoms: geoms, excludePid: excludePid),
     ]
 }
 
@@ -356,7 +443,16 @@ func capture(_ args: [String]) {
         guard let v = arg(n, args) else { fail("missing --\(n)") }
         return v
     }
-    guard let displayID = UInt32(need("display")), let width = Int(need("width")), let height = Int(need("height")),
+    let displayArg = arg("display", args)
+    let windowArg = arg("window", args)
+    let displayID = displayArg.flatMap { UInt32($0) }
+    let windowID = windowArg.flatMap { UInt32($0) }
+    if (displayArg == nil && windowArg == nil) || (displayArg != nil && windowArg != nil) {
+        fail("pass exactly one of --display or --window")
+    }
+    if displayArg != nil && displayID == nil { fail("bad --display value") }
+    if windowArg != nil && windowID == nil { fail("bad --window value") }
+    guard let width = Int(need("width")), let height = Int(need("height")),
           let fps = Int(need("fps")), let startUs = Double(need("start-us")) else { fail("bad numeric argument") }
     let t0 = startUs / 1e6
     let excludePid = arg("exclude-pid", args).flatMap { Int32($0) }
@@ -396,19 +492,38 @@ func capture(_ args: [String]) {
     let started = DispatchSemaphore(value: 0)
     Task.detached {
         do {
-            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-            guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
-                fail("display \(displayID) is not available")
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: windowID == nil)
+            let filter: SCContentFilter
+            let targetDesc: String
+            if let windowID = windowID {
+                guard let win = content.windows.first(where: { $0.windowID == windowID }) else {
+                    fail("window \(windowID) is not available")
+                }
+                filter = SCContentFilter(desktopIndependentWindow: win)
+                targetDesc = "window \(windowID)"
+            } else if let displayID = displayID {
+                guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
+                    fail("display \(displayID) is not available")
+                }
+                let ours = content.applications.filter { $0.processID == excludePid }
+                filter = SCContentFilter(display: display, excludingApplications: ours, exceptingWindows: [])
+                targetDesc = "display \(displayID), excluding \(ours.count) app(s)"
+            } else {
+                fail("missing --display or --window")
             }
-            let ours = content.applications.filter { $0.processID == excludePid }
-            let filter = SCContentFilter(display: display, excludingApplications: ours, exceptingWindows: [])
             let cfg = SCStreamConfiguration()
             cfg.width = width
             cfg.height = height
+            cfg.scalesToFit = true
             cfg.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(fps))
             cfg.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
             cfg.showsCursor = true
             cfg.queueDepth = 6
+            if windowID != nil {
+                if #available(macOS 14.0, *) {
+                    cfg.ignoreShadowsSingleWindow = true
+                }
+            }
             if systemPath != nil {
                 cfg.capturesAudio = true
                 cfg.sampleRate = 48000
@@ -422,7 +537,7 @@ func capture(_ args: [String]) {
             }
             try await s.startCapture()
             stream = s
-            log("capturing display \(displayID) at \(width)x\(height), excluding \(ours.count) app(s)")
+            log("capturing \(targetDesc) at \(width)x\(height)")
         } catch {
             fail("start ScreenCaptureKit: \(error.localizedDescription)", code: 2)
         }
@@ -443,15 +558,16 @@ func capture(_ args: [String]) {
 }
 
 let argv = Array(CommandLine.arguments.dropFirst())
+let rest = Array(argv.dropFirst())
 switch argv.first {
 case "info":
-    printJSON(info())
+    printJSON(info(excludePid: arg("exclude-pid", rest).flatMap { Int32($0) }))
 case "request":
     _ = CGRequestScreenCaptureAccess()
     _ = requestMic()
-    printJSON(info())
+    printJSON(info(excludePid: arg("exclude-pid", rest).flatMap { Int32($0) }))
 case "capture":
-    capture(Array(argv.dropFirst()))
+    capture(rest)
 default:
-    fail("usage: agentrec-sck info | request | capture --display ID --width W --height H --fps N --start-us T0 --video FIFO [--mic FIFO] [--system FIFO] [--exclude-pid PID]")
+    fail("usage: agentrec-sck info [--exclude-pid PID] | request [--exclude-pid PID] | capture (--display ID | --window ID) --width W --height H --fps N --start-us T0 --video FIFO [--mic FIFO] [--system FIFO] [--exclude-pid PID]")
 }

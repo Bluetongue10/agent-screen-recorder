@@ -66,15 +66,37 @@ const library = [
 	{ path: "/home/kaito/Recordings/agentrec/2026-12-14_1540_upload.agentrec", title: "Flaky upload progress bar", mode: "walkthrough", duration_ms: 52000, created_at: "2026-12-14T15:40:00+11:00", thumb: `${BUNDLE}/frames/f01.png` },
 ];
 
-const settings = { mode: params.get("mode") === "meeting" ? "meeting" : "walkthrough", system_audio: params.get("mode") === "meeting", live: params.get("mode") === "meeting", overlay_layout: params.get("layout") === "caption" ? "caption" : "side", resolution: params.get("resolution") || "1080p" };
+const settings = {
+	mode: params.get("mode") === "meeting" ? "meeting" : "walkthrough",
+	system_audio: params.get("mode") === "meeting",
+	live: params.get("mode") === "meeting",
+	overlay_layout: params.get("layout") === "caption" ? "caption" : "side",
+	resolution: params.get("resolution") || "1080p",
+	source: { kind: "display" },
+};
+
+const sources = {
+	displays: [
+		{ id: "1", name: "Built-in Retina Display", main: true, x: 0, y: 0, width: 1440, height: 900, pixel_width: 2880, pixel_height: 1800 },
+		{ id: "2", name: "Studio Display", main: false, x: 1440, y: 0, width: 2560, height: 1440, pixel_width: 5120, pixel_height: 2880 },
+	],
+	windows: [
+		{ id: "4123", app: "Safari", title: "Checkout — Staging", x: 120, y: 80, width: 1200, height: 800, pixel_width: 2400, pixel_height: 1600, pid: 501 },
+		{ id: "4188", app: "Visual Studio Code", title: "panel.js — agentrec", x: 1520, y: 90, width: 1440, height: 900, pixel_width: 2880, pixel_height: 1800, pid: 502 },
+		{ id: "4201", app: "Terminal", title: "zsh — cargo test", x: 300, y: 200, width: 960, height: 640, pixel_width: 960, pixel_height: 640, pid: 503 },
+	],
+};
 
 const chord = ["Ctrl", "Alt", "Shift"];
 const setup = {
 	display: {
+		kind: "display", id: "1",
 		name: "Built-in Retina Display", width: 1920, height: 1200, fps: 30,
 		source: { width: 2880, height: 1800 },
 		resolutions: [{ id: "native", width: 2880, height: 1800 }, { id: "1080p", width: 1920, height: 1200 }, { id: "720p", width: 1280, height: 800 }],
 	},
+	sources,
+	source_fallback: null,
 	mic: { device: "USB Audio · Shure MV7" },
 	system: { device: "Built-in Audio Analog Stereo (monitor)" },
 	transcriber: { engine: "transcribe.cpp 0.6.0", model: "parakeet-tdt-0.6b-v3", backend: "cpu" },
@@ -152,6 +174,7 @@ function prompt(path, task) {
 const handlers = {
 	get_state: () => state,
 	get_setup: () => setup,
+	list_sources: () => sources,
 	set_settings: ({ settings: s }) => { Object.assign(settings, s); state.mode = settings.mode; emit("state", state); },
 	list_library: () => library,
 	open_bundle: ({ path }) => setPhase("review", { review_path: path }),

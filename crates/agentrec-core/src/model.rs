@@ -107,12 +107,21 @@ pub enum SourceKind {
     File,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Source {
     pub kind: SourceKind,
     pub name: String,
     pub width_px: u32,
     pub height_px: u32,
+    /// Platform-specific display or window ID (e.g. macOS display/window ID, X11 monitor name or window hex ID).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// Owning application name when `kind` is `window`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+    /// Window title when `kind` is `window`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]

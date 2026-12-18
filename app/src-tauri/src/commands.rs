@@ -1,9 +1,10 @@
 use crate::actions::{self, core, dispatch, emit_state};
 use crate::state::{AppState, Settings};
-use agentrec_core::{align, attach, bundle, import, Annotation, Import};
-use agentrec_media::capture::{Backend, CaptureConfig, Resolution};
+use agentrec_core::{align, attach, bundle, import, Annotation, Import, SourceKind};
+use agentrec_media::capture::{CaptureConfig, Resolution};
 use agentrec_media::pipeline::library_dir;
 use agentrec_media::recorder::Input;
+use agentrec_media::sources::{self, DiscoveredSources};
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -30,21 +31,40 @@ pub fn get_state(app: AppHandle) -> AppState {
 }
 
 #[tauri::command]
-pub fn get_setup(app: AppHandle) -> Value {
-    let settings = core(&app).lock().unwrap().settings.clone();
-    let cfg = CaptureConfig::from_env(true, settings.resolution);
-    let (name, w, h, (sw, sh)) = match &cfg {
-        Ok(c) if c.backend == Backend::X11 => (format!("Display {}", c.display), c.width, c.height, c.source_size()),
-        Ok(c) => (c.source_name(), c.width, c.height, c.source_size()),
-        Err(_) => ("No display".into(), 0, 0, (0, 0)),
-    };
-    let resolutions: Vec<Value> = Resolution::ALL
+pub fn list_sources() -> Value {
+    let found = sources::discover().unwrap_or_default();
+    json!({
+        "displays": found.displays,
+        "windows": found.windows,
+    })
+}
+
+fn resolutions_for(sw: u32, sh: u32) -> Vec<Value> {
+    Resolution::ALL
         .into_iter()
         .map(|r| {
-            let (w, h) = if sw == 0 { (0, 0) } else { r.video_size(sw, sh) };
+            let (w, h) = if sw == 0 || sh == 0 { (0, 0) } else { r.video_size(sw, sh) };
             json!({ "id": r, "width": w, "height": h })
         })
-        .collect();
+        .collect()
+}
+
+#[tauri::command]
+pub fn get_setup(app: AppHandle) -> Value {
+    let settings = core(&app).lock().unwrap().settings.clone();
+    let discovered: DiscoveredSources = sources::discover().unwrap_or_default();
+    let env_display = std::env::var("AGENTREC_DISPLAY").ok();
+    let resolved = sources::resolve_source(&discovered, &settings.source, env_display.as_deref()).ok();
+    let cfg = CaptureConfig::from_selection(&settings.source, true, settings.resolution, false).ok().map(|(c, _)| c);
+    let (kind, id, name, w, h, (sw, sh), fallback) = match &resolved {
+        Some(res) => {
+            let (pw, ph) = res.target.pixel_size();
+            let (vw, vh) = settings.resolution.video_size(pw, ph);
+            (res.target.kind(), Some(res.target.id().to_string()), res.target.name(), vw, vh, (pw, ph), res.fallback_reason.clone())
+        }
+        None => (SourceKind::Display, None, "No display".into(), 0, 0, (0, 0), None),
+    };
+    let resolutions = resolutions_for(sw, sh);
     let free_gb = Command::new("df")
         .arg("-Pk")
         .arg(library_dir().parent().unwrap_or(Path::new("/")))
@@ -54,13 +74,19 @@ pub fn get_setup(app: AppHandle) -> Value {
         .map(|kb| kb / 1_048_576)
         .unwrap_or(0);
     let keys = |k: &str| if cfg!(target_os = "macos") { json!(["⌃", "⌥", "⇧", k]) } else { json!(["Ctrl", "Alt", "Shift", k]) };
-    let cfg = cfg.ok();
     json!({
         "display": {
+            "kind": kind,
+            "id": id,
             "name": name, "width": w, "height": h, "fps": 30,
             "source": { "width": sw, "height": sh },
             "resolutions": resolutions,
         },
+        "sources": {
+            "displays": discovered.displays,
+            "windows": discovered.windows,
+        },
+        "source_fallback": fallback,
         "mic": { "device": cfg.as_ref().map(|c| c.mic_label.clone()).unwrap_or_default() },
         "system": { "device": cfg.as_ref().and_then(|c| c.system.clone()).unwrap_or_default() },
         "transcriber": { "engine": agentrec_media::transcribe::ENGINE, "model": agentrec_media::transcribe::MODEL_ID, "backend": if cfg!(target_os = "macos") { "metal" } else { "cpu" } },

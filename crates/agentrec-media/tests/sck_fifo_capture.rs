@@ -11,6 +11,11 @@ fn capture(dir: &Path, fake_mic: Option<PathBuf>) -> (CaptureConfig, SegmentFile
         backend: Backend::ScreenCaptureKit,
         display: "1".into(),
         display_name: Some("Fake".into()),
+        source_kind: agentrec_core::SourceKind::Display,
+        source_id: Some("1".into()),
+        source_app: None,
+        source_title: None,
+        source_bounds: Some([0, 0, 640, 400]),
         width: 320,
         height: 200,
         source_px: Some([640, 400]),
@@ -37,6 +42,44 @@ fn temp(name: &str) -> PathBuf {
 #[test]
 fn screencapturekit_fifos_produce_a_segment_on_the_wall_clock() {
     check_segment("sck", None);
+}
+
+#[test]
+fn screencapturekit_window_capture_uses_window_flag_and_produces_valid_segment() {
+    let dir = temp("sck-win");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::env::set_var("AGENTREC_SCK", Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake-sck.py"));
+    let cfg = CaptureConfig {
+        backend: Backend::ScreenCaptureKit,
+        display: "4123".into(),
+        display_name: Some("Safari — Checkout".into()),
+        source_kind: agentrec_core::SourceKind::Window,
+        source_id: Some("4123".into()),
+        source_app: Some("Safari".into()),
+        source_title: Some("Checkout".into()),
+        source_bounds: Some([100, 80, 640, 400]),
+        width: 320,
+        height: 200,
+        source_px: Some([640, 400]),
+        fps: 30,
+        mic: String::new(),
+        mic_label: "fake".into(),
+        fake_mic: None,
+        system: None,
+    };
+    let mut files = SegmentFiles::in_dir(&dir, 1, false);
+    let mut cap = FfmpegCapture::new(cfg.clone(), dir.join("ffmpeg.log"));
+    cap.start_segment(&mut files).unwrap();
+    std::thread::sleep(Duration::from_secs(2));
+    cap.stop_segment().unwrap_or_else(|e| panic!("{e:#}\n{}", std::fs::read_to_string(dir.join("ffmpeg.log")).unwrap_or_default()));
+    let (first, last) = ffmpeg::stream_span(&files.video, "v:0").unwrap().expect("v:0 missing");
+    assert!(last - first > 1.5, "window video spanned {:.3} s", last - first);
+    let ms = cfg.manifest_source();
+    assert_eq!(ms.kind, agentrec_core::SourceKind::Window);
+    assert_eq!(ms.id.as_deref(), Some("4123"));
+    assert_eq!(ms.app.as_deref(), Some("Safari"));
+    assert_eq!(ms.title.as_deref(), Some("Checkout"));
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
