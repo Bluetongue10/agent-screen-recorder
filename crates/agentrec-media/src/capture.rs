@@ -84,12 +84,12 @@ impl CaptureConfig {
     }
 
     #[cfg(target_os = "macos")]
-    pub fn from_env(system_audio: bool) -> Result<Self> {
+    pub fn from_env(system_audio: bool, resolution: Resolution) -> Result<Self> {
         let fake_mic = fake_mic_from_env()?;
         let info = sck::info()?;
         anyhow::ensure!(info.screen, "{}", sck::SCREEN_PERMISSION);
         let d = info.chosen_display().context("no display found")?;
-        let (width, height) = video_size(d.pixel_width, d.pixel_height, MAX_LONG_EDGE);
+        let (width, height) = resolution.video_size(d.pixel_width, d.pixel_height);
         let mic_label = match &fake_mic {
             Some(p) => fake_mic_label(p),
             None if info.mic_name.is_empty() => "default microphone".into(),
@@ -111,7 +111,8 @@ impl CaptureConfig {
     }
 
     #[cfg(not(target_os = "macos"))]
-    pub fn from_env(system_audio: bool) -> Result<Self> {
+    pub fn from_env(system_audio: bool, resolution: Resolution) -> Result<Self> {
+        let _ = resolution;
         let display = std::env::var("DISPLAY").unwrap_or_else(|_| ":0".into());
         let (width, height) = display_size(&display).unwrap_or((1920, 1080));
         let fake_mic = fake_mic_from_env()?;
@@ -139,8 +140,61 @@ impl CaptureConfig {
     }
 }
 
-/// The default long edge of the video, so frames match what agents see unscaled.
-pub const MAX_LONG_EDGE: u32 = 1920;
+/// The recording size the user picks. A preset caps the long edge, so every
+/// aspect ratio and portrait displays keep their shape. Never upscales.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Resolution {
+    #[serde(rename = "native")]
+    Native,
+    /// The default: frames match what agents read unscaled, at about half the
+    /// pixels of a Retina display.
+    #[default]
+    #[serde(rename = "1080p")]
+    P1080,
+    #[serde(rename = "720p")]
+    P720,
+}
+
+impl Resolution {
+    pub const ALL: [Resolution; 3] = [Resolution::Native, Resolution::P1080, Resolution::P720];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Resolution::Native => "native",
+            Resolution::P1080 => "1080p",
+            Resolution::P720 => "720p",
+        }
+    }
+
+    pub fn long_edge(self) -> Option<u32> {
+        match self {
+            Resolution::Native => None,
+            Resolution::P1080 => Some(1920),
+            Resolution::P720 => Some(1280),
+        }
+    }
+
+    /// The video size for a display of `pw`×`ph` pixels.
+    pub fn video_size(self, pw: u32, ph: u32) -> (u32, u32) {
+        video_size(pw, ph, self.long_edge().unwrap_or(u32::MAX))
+    }
+}
+
+impl std::fmt::Display for Resolution {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.id())
+    }
+}
+
+impl std::str::FromStr for Resolution {
+    type Err = String;
+    fn from_str(s: &str) -> std::result::Result<Self, String> {
+        Resolution::ALL
+            .into_iter()
+            .find(|r| r.id().eq_ignore_ascii_case(s))
+            .ok_or_else(|| format!("unknown resolution {s:?}; use native, 1080p or 720p"))
+    }
+}
 
 /// Scale a display's pixel size down to `max_long` on the long edge, keeping
 /// the aspect ratio and even dimensions for H.264.

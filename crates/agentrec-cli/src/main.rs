@@ -187,7 +187,7 @@ fn cmd_record(seconds: u64, meeting: bool, demo_annotations: bool, capture_only:
     use agentrec_media::{ffmpeg, importer, pipeline};
     use std::time::Duration;
 
-    let cfg = CaptureConfig::from_env(meeting)?;
+    let cfg = CaptureConfig::from_env(meeting, Default::default())?;
     let id = importer::new_id();
     let (created_at, local_stamp) = importer::now_stamps();
     let work_dir = pipeline::library_dir().join(".work").join(&id);

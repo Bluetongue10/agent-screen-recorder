@@ -1,5 +1,5 @@
 use agentrec_core::Mode;
-use agentrec_media::capture::{FfmpegCapture, SegmentFiles};
+use agentrec_media::capture::{FfmpegCapture, Resolution, SegmentFiles};
 use agentrec_media::live::{LiveHandle, LiveSource};
 use agentrec_media::pipeline::Progress;
 use agentrec_media::recorder::Phase;
@@ -14,11 +14,13 @@ pub struct Settings {
     pub system_audio: bool,
     pub live: bool,
     pub overlay_layout: String,
+    #[serde(default)]
+    pub resolution: Resolution,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { mode: Mode::Walkthrough, system_audio: false, live: false, overlay_layout: "side".into() }
+        Settings { mode: Mode::Walkthrough, system_audio: false, live: false, overlay_layout: "side".into(), resolution: Resolution::default() }
     }
 }
 

@@ -31,7 +31,7 @@ pub fn get_state(app: AppHandle) -> AppState {
 #[tauri::command]
 pub fn get_setup(app: AppHandle) -> Value {
     let settings = core(&app).lock().unwrap().settings.clone();
-    let cfg = agentrec_media::capture::CaptureConfig::from_env(true);
+    let cfg = agentrec_media::capture::CaptureConfig::from_env(true, settings.resolution);
     let (name, w, h) = match &cfg {
         Ok(c) if c.backend == agentrec_media::capture::Backend::X11 => (format!("Display {}", c.display), c.width, c.height),
         Ok(c) => (c.source_name(), c.width, c.height),

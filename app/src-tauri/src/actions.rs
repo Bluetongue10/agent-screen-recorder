@@ -229,7 +229,7 @@ fn begin_recording(app: &AppHandle, c: &mut Core) -> Result<()> {
         cap.show()?;
     }
     let meeting = c.settings.mode == Mode::Meeting;
-    let cfg = CaptureConfig::from_env(c.settings.system_audio)?;
+    let cfg = CaptureConfig::from_env(c.settings.system_audio, c.settings.resolution)?;
     let id = new_id();
     let (created_at, stamp) = now_stamps();
     let work_dir = library_dir().join(".work").join(&id);
