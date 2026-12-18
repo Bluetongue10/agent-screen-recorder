@@ -1,6 +1,7 @@
 use crate::actions::{self, core, dispatch, emit_state};
 use crate::state::{AppState, Settings};
 use agentrec_core::{align, attach, bundle, import, Annotation, Import};
+use agentrec_media::capture::{Backend, CaptureConfig, Resolution};
 use agentrec_media::pipeline::library_dir;
 use agentrec_media::recorder::Input;
 use serde_json::{json, Value};
@@ -31,12 +32,19 @@ pub fn get_state(app: AppHandle) -> AppState {
 #[tauri::command]
 pub fn get_setup(app: AppHandle) -> Value {
     let settings = core(&app).lock().unwrap().settings.clone();
-    let cfg = agentrec_media::capture::CaptureConfig::from_env(true, settings.resolution);
-    let (name, w, h) = match &cfg {
-        Ok(c) if c.backend == agentrec_media::capture::Backend::X11 => (format!("Display {}", c.display), c.width, c.height),
-        Ok(c) => (c.source_name(), c.width, c.height),
-        Err(_) => ("No display".into(), 0, 0),
+    let cfg = CaptureConfig::from_env(true, settings.resolution);
+    let (name, w, h, (sw, sh)) = match &cfg {
+        Ok(c) if c.backend == Backend::X11 => (format!("Display {}", c.display), c.width, c.height, c.source_size()),
+        Ok(c) => (c.source_name(), c.width, c.height, c.source_size()),
+        Err(_) => ("No display".into(), 0, 0, (0, 0)),
     };
+    let resolutions: Vec<Value> = Resolution::ALL
+        .into_iter()
+        .map(|r| {
+            let (w, h) = if sw == 0 { (0, 0) } else { r.video_size(sw, sh) };
+            json!({ "id": r, "width": w, "height": h })
+        })
+        .collect();
     let free_gb = Command::new("df")
         .arg("-Pk")
         .arg(library_dir().parent().unwrap_or(Path::new("/")))
@@ -48,7 +56,11 @@ pub fn get_setup(app: AppHandle) -> Value {
     let keys = |k: &str| if cfg!(target_os = "macos") { json!(["⌃", "⌥", "⇧", k]) } else { json!(["Ctrl", "Alt", "Shift", k]) };
     let cfg = cfg.ok();
     json!({
-        "display": { "name": name, "width": w, "height": h, "fps": 30 },
+        "display": {
+            "name": name, "width": w, "height": h, "fps": 30,
+            "source": { "width": sw, "height": sh },
+            "resolutions": resolutions,
+        },
         "mic": { "device": cfg.as_ref().map(|c| c.mic_label.clone()).unwrap_or_default() },
         "system": { "device": cfg.as_ref().and_then(|c| c.system.clone()).unwrap_or_default() },
         "transcriber": { "engine": agentrec_media::transcribe::ENGINE, "model": agentrec_media::transcribe::MODEL_ID, "backend": if cfg!(target_os = "macos") { "metal" } else { "cpu" } },

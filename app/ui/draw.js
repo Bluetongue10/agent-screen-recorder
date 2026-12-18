@@ -16,24 +16,16 @@ const ops = [];
 let drag = null;
 let pointer = [0, 0];
 
+// The canvas is in video pixels (`w`×`h`), whatever the window's size in screen
+// pixels or points. A frozen `shot` is only the backdrop; without one the
+// surface is a transparent window over the live screen.
 const params = new URLSearchParams(location.search);
 const shot = params.get("shot");
-canvas.width = window.innerWidth;
-canvas.height = window.innerHeight;
-if (params.has("w")) {
-	// Live overlay (macOS): the window is in points, the canvas in video pixels.
-	canvas.width = Number(params.get("w"));
-	canvas.height = Number(params.get("h"));
-	document.documentElement.classList.add("live");
-	render();
-} else if (shot) {
-	shotImg.onload = () => {
-		canvas.width = shotImg.naturalWidth;
-		canvas.height = shotImg.naturalHeight;
-		render();
-	};
-	shotImg.src = mediaUrl(shot);
-} else document.body.classList.add("dotgrid");
+canvas.width = Number(params.get("w")) || window.innerWidth;
+canvas.height = Number(params.get("h")) || window.innerHeight;
+if (shot) shotImg.src = mediaUrl(shot);
+else if (params.has("w")) document.documentElement.classList.add("live");
+else document.body.classList.add("dotgrid");
 
 function position(e) {
 	const x = Math.round(e.clientX * canvas.width / canvas.clientWidth);

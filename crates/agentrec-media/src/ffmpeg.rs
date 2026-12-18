@@ -1,5 +1,5 @@
 use anyhow::{bail, Context, Result};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 pub struct Probe {
@@ -85,6 +85,80 @@ pub fn extract_frame(video: &Path, t_ms: u64, out_png: &Path) -> Result<()> {
     run(&["-ss", &t, "-i", &video.to_string_lossy(), "-frames:v", "1", "-update", "1", &out_png.to_string_lossy()])
 }
 
+/// Build an ffmpeg timeline `enable` expression for a list of half-open `[start_ms, end_ms)`
+/// intervals (`end_ms == None` runs to the end of the video).
+pub fn enable_expr(ranges: &[(u64, Option<u64>)]) -> String {
+    ranges
+        .iter()
+        .map(|&(start_ms, end_ms)| {
+            let s = format!("{:.3}", start_ms as f64 / 1000.0);
+            match end_ms {
+                Some(e) => format!("gte(t,{s})*lt(t,{:.3})", e as f64 / 1000.0),
+                None => format!("gte(t,{s})"),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("+")
+}
+
+/// Build the ffmpeg arguments to composite timed RGBA overlay PNGs onto `video_in`,
+/// copy audio, and mux `vtt` as a mov_text subtitle track.
+pub fn composite_args(video_in: &Path, vtt: &Path, layers: &[(PathBuf, String)], out_mp4: &Path) -> Vec<String> {
+    let mut args: Vec<String> = vec![
+        "-i".into(),
+        video_in.to_string_lossy().into_owned(),
+        "-i".into(),
+        vtt.to_string_lossy().into_owned(),
+    ];
+    let mut chain = Vec::with_capacity(layers.len());
+    let mut prev = "[0:v]".to_string();
+    for (idx, (png, expr)) in layers.iter().enumerate() {
+        args.extend(["-i".into(), png.to_string_lossy().into_owned()]);
+        let inp = idx + 2;
+        let next = if idx + 1 == layers.len() { "[vout]".to_string() } else { format!("[ov{idx}]") };
+        chain.push(format!("{prev}[{inp}:v]overlay=eof_action=repeat:enable='{expr}'{next}"));
+        prev = next;
+    }
+    args.extend([
+        "-filter_complex".into(),
+        chain.join(";"),
+        "-map".into(),
+        "[vout]".into(),
+        "-map".into(),
+        "0:a?".into(),
+        "-map".into(),
+        "1:0".into(),
+        "-c:v".into(),
+        "libx264".into(),
+        "-preset".into(),
+        "veryfast".into(),
+        "-crf".into(),
+        "23".into(),
+        "-pix_fmt".into(),
+        "yuv420p".into(),
+        "-c:a".into(),
+        "copy".into(),
+        "-c:s".into(),
+        "mov_text".into(),
+        "-metadata:s:s:0".into(),
+        "language=eng".into(),
+        "-movflags".into(),
+        "+faststart".into(),
+        out_mp4.to_string_lossy().into_owned(),
+    ]);
+    args
+}
+
+/// Composite timed RGBA overlay PNGs onto `video_in`, copy audio, and mux `vtt` as mov_text.
+pub fn composite_and_mux_subtitles(video_in: &Path, vtt: &Path, layers: &[(PathBuf, String)], out_mp4: &Path) -> Result<()> {
+    if layers.is_empty() {
+        return mux_subtitles(video_in, vtt, out_mp4);
+    }
+    let args = composite_args(video_in, vtt, layers, out_mp4);
+    let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+    run(&refs)
+}
+
 /// Copy every stream of `video_in` and add `vtt` as a mov_text subtitle track.
 pub fn mux_subtitles(video_in: &Path, vtt: &Path, out_mp4: &Path) -> Result<()> {
     run(&[
@@ -155,4 +229,32 @@ pub fn rms_db(pcm: &[f32]) -> f32 {
     }
     let ms = pcm.iter().map(|s| s * s).sum::<f32>() / pcm.len() as f32;
     10.0 * ms.max(1e-12).log10()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn enable_expr_formats_half_open_and_open_ended_ranges() {
+        assert_eq!(enable_expr(&[(6600, Some(7000)), (8500, None)]), "gte(t,6.600)*lt(t,7.000)+gte(t,8.500)");
+        assert_eq!(enable_expr(&[(0, Some(1500))]), "gte(t,0.000)*lt(t,1.500)");
+    }
+
+    #[test]
+    fn composite_args_chains_overlays_and_copies_audio() {
+        let layers = vec![
+            (PathBuf::from("/tmp/ov-000.png"), "gte(t,1.000)*lt(t,2.000)".into()),
+            (PathBuf::from("/tmp/ov-001.png"), "gte(t,2.000)".into()),
+        ];
+        let args = composite_args(Path::new("/tmp/in.mp4"), Path::new("/tmp/c.vtt"), &layers, Path::new("/tmp/out.mp4"));
+        let fc = args.windows(2).find(|w| w[0] == "-filter_complex").unwrap()[1].as_str();
+        assert_eq!(
+            fc,
+            "[0:v][2:v]overlay=eof_action=repeat:enable='gte(t,1.000)*lt(t,2.000)'[ov0];\
+[ov0][3:v]overlay=eof_action=repeat:enable='gte(t,2.000)'[vout]"
+        );
+        assert!(args.windows(2).any(|w| w[0] == "-c:a" && w[1] == "copy"));
+        assert!(args.windows(2).any(|w| w[0] == "-c:s" && w[1] == "mov_text"));
+    }
 }

@@ -10,6 +10,12 @@ let shown = "";
 let clock = { base: 0, at: 0, running: false };
 
 const RECORDING = new Set(["countdown", "recording", "drawing", "paused"]);
+/** Recording sizes by `Resolution` id. Their pixel sizes come from the display in `setup.display.resolutions`. */
+const RESOLUTION = {
+	native: { label: "Native", hint: "Sharpest · largest files" },
+	"1080p": { label: "1080p", hint: "Sharp text · smaller files" },
+	"720p": { label: "720p", hint: "Smallest files" },
+};
 const MODE_ICON = { meeting: "captions", walkthrough: "pen", import: "import" };
 const MODE_WORD = { meeting: "meeting", walkthrough: "walkthrough", import: "imported" };
 
@@ -127,6 +133,9 @@ function renderIdle() {
 	const s = setup.settings;
 	const meeting = s.mode === "meeting";
 	const d = setup.display;
+	const out = d.resolutions.find((r) => r.id === s.resolution) || d.resolutions[0];
+	const native = d.resolutions.find((r) => r.id === "native");
+	const unscaled = out.width > 0 && out !== native && out.width === native.width && out.height === native.height;
 	main.innerHTML = `<div class="idle">
 		<div class="head">
 			<span class="pill"><span class="i i-check" style="color:var(--mint-ink)"></span>on-device <span class="dot"></span> nothing leaves this machine</span>
@@ -139,35 +148,37 @@ function renderIdle() {
 		</div>
 		<div class="diagram">
 			<svg class="lines" width="952" height="520" fill="none" stroke="rgba(14,16,18,.26)" stroke-width="1">
-				<path d="M292 78 C 340 78, 360 166, 418 166"/><path d="M292 208 C 340 208, 360 176, 418 176"/>
-				<path d="M292 293 C 340 293, 360 186, 418 186"/><path d="M292 400 C 340 400, 360 196, 418 196"/>
+				<path d="M292 96 C 340 96, 360 166, 418 166"/><path d="M292 242 C 340 242, 360 176, 418 176"/>
+				<path d="M292 324 C 340 324, 360 186, 418 186"/><path d="M292 420 C 340 420, 360 196, 418 196"/>
 				<path d="M534 166 C 590 166, 610 62, 660 62"/><path d="M534 176 C 590 176, 610 156, 660 156"/><path d="M534 186 C 590 186, 610 250, 660 250"/>
 			</svg>
-			<div class="in card" style="top:0">
+			<div class="in card screen" style="top:0">
 				<div class="lab"><span class="label">Screen</span><span class="tag mint">whole display</span></div>
 				<div class="row"><div class="thumb clouds"><div class="w1"></div><div class="w2"></div></div>
-					<div><div style="font-weight:600">${esc(d.name)}</div><div class="small mono" style="font-size:10.5px">${d.width}×${d.height} · ${d.fps} fps</div><div class="small" style="margin-top:4px">Cursor shown</div></div></div>
+					<div class="about"><div class="name">${esc(d.name)}</div><div class="dims">${out.width}×${out.height} · ${d.fps} fps</div><div class="hint">${unscaled ? "Same as Native on this display" : RESOLUTION[out.id].hint}</div><div class="small">Cursor shown</div></div></div>
 				<div class="seg"><span class="on"><span class="i i-display"></span>Display</span><span title="Not in this build"><span class="i i-window"></span>Window</span><span title="Not in this build"><span class="i i-region"></span>Region</span></div>
+				<div class="seg" aria-label="Recording size">${d.resolutions.map((r) =>
+					`<button data-setting="resolution" data-value="${r.id}" aria-pressed="${r.id === s.resolution}" title="${r.width}×${r.height}">${RESOLUTION[r.id].label}</button>`).join("")}</div>
 			</div>
-			<div class="in card" style="top:170px">
+			<div class="in card" style="top:201px">
 				<div class="lab"><span class="label">Microphone</span><div class="meter" id="mic-meter">${meter(state.levels?.mic || 0, 10, { peak: true })}</div></div>
 				<div class="field"><span class="i i-mic"></span><span class="grow">${esc(setup.mic.device)}</span></div>
 			</div>
-			<div class="in card" style="top:258px">
+			<div class="in card" style="top:293px">
 				<div class="row" style="justify-content:space-between">
 					<div style="min-width:0"><div class="label" style="margin-bottom:4px">System audio</div><div class="small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${s.system_audio ? esc(setup.system.device) : "Off. Meeting mode turns it on."}</div></div>
 					<button class="toggle ${s.system_audio ? "on" : ""}" data-setting="system_audio" role="switch" aria-label="System audio" aria-checked="${s.system_audio}"></button>
 				</div>
 			</div>
-			<div class="in card" style="top:336px">
+			<div class="in card" style="top:365px">
 				<div class="lab"><span class="label">Transcript</span><span class="tag">English · auto</span></div>
 				<div class="row" style="justify-content:space-between">
 					<div style="display:flex;gap:8px;align-items:center"><span class="i i-transcript"></span><span style="font-weight:550">On-device, ${s.live ? "live" : "after stop"}</span></div>
 					<span class="small" style="display:flex;align-items:center;gap:6px">Live <button class="toggle ${s.live ? "on" : ""}" data-setting="live" role="switch" aria-label="Live transcript" aria-checked="${s.live}"></button></span>
 				</div>
 				<div class="small mono" style="font-size:10.5px;margin-top:6px">${esc(setup.transcriber.model)} · word times</div>
-				${s.live ? `<div class="seg layout" aria-label="Transcript layout">${[["side", "Side panel"], ["caption", "Caption bar"]].map(([id, label]) =>
-					`<button data-layout="${id}" aria-pressed="${s.overlay_layout === id}">${label}</button>`).join("")}</div>` : ""}
+				${s.live ? `<div class="seg" aria-label="Transcript layout">${[["side", "Side panel"], ["caption", "Caption bar"]].map(([id, label]) =>
+					`<button data-setting="overlay_layout" data-value="${id}" aria-pressed="${s.overlay_layout === id}">${label}</button>`).join("")}</div>` : ""}
 			</div>
 			<div class="center">
 				<div class="glow"></div>
@@ -290,16 +301,10 @@ document.addEventListener("click", async (e) => {
 		renderIdle();
 		return call("set_settings", { settings: setup.settings });
 	}
-	const layout = t.closest("[data-layout]");
-	if (layout) {
-		setup.settings.overlay_layout = layout.dataset.layout;
-		renderIdle();
-		return call("set_settings", { settings: setup.settings });
-	}
-	const tog = t.closest("[data-setting]");
-	if (tog && setup) {
-		const k = tog.dataset.setting;
-		setup.settings = { ...setup.settings, [k]: !setup.settings[k] };
+	const pick = t.closest("[data-setting]");
+	if (pick && setup) {
+		const k = pick.dataset.setting;
+		setup.settings = { ...setup.settings, [k]: pick.dataset.value ?? !setup.settings[k] };
 		renderIdle();
 		return call("set_settings", { settings: setup.settings });
 	}

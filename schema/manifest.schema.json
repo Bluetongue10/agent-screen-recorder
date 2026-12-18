@@ -592,11 +592,12 @@
       ]
     },
     "Overlay": {
-      "description": "Whether agentrec's own windows (capsule, overlay, ink) are in the video.",
+      "description": "How agentrec's own windows and annotations relate to the video.",
       "type": "string",
       "enum": [
         "excluded",
-        "burned"
+        "burned",
+        "composited"
       ]
     },
     "Pause": {

@@ -112,9 +112,9 @@ impl CaptureConfig {
 
     #[cfg(not(target_os = "macos"))]
     pub fn from_env(system_audio: bool, resolution: Resolution) -> Result<Self> {
-        let _ = resolution;
         let display = std::env::var("DISPLAY").unwrap_or_else(|_| ":0".into());
-        let (width, height) = display_size(&display).unwrap_or((1920, 1080));
+        let (sw, sh) = display_size(&display).unwrap_or((1920, 1080));
+        let (width, height) = resolution.video_size(sw, sh);
         let fake_mic = fake_mic_from_env()?;
         let (mic, mic_label) = match &fake_mic {
             Some(p) => (String::new(), fake_mic_label(p)),
@@ -130,7 +130,7 @@ impl CaptureConfig {
             display_name: None,
             width,
             height,
-            source_px: None,
+            source_px: Some([sw, sh]),
             fps: 30,
             mic,
             mic_label,
@@ -378,9 +378,10 @@ impl FfmpegCapture {
                 s("-i"), sck_fifo(f, "video").to_string_lossy().into_owned(),
             ]);
         } else {
+            let (sw, sh) = c.source_size();
             a.extend([
                 s("-thread_queue_size"), s("1024"), s("-f"), s("x11grab"), s("-framerate"), c.fps.to_string(),
-                s("-video_size"), format!("{}x{}", c.width, c.height), s("-draw_mouse"), s("1"),
+                s("-video_size"), format!("{sw}x{sh}"), s("-draw_mouse"), s("1"),
                 s("-i"), format!("{}+0,0", c.display),
             ]);
         }
@@ -409,6 +410,9 @@ impl FfmpegCapture {
         a.extend([s("-copyts"), s("-map"), s("0:v"), s("-map"), s("1:a")]);
         if c.system.is_some() {
             a.extend([s("-map"), s("2:a")]);
+        }
+        if !sck && c.source_size() != (c.width, c.height) {
+            a.extend([s("-vf"), format!("scale={}:{}", c.width, c.height)]);
         }
         a.extend([s("-c:v"), s("libx264"), s("-preset"), s("ultrafast"), s("-tune"), s("zerolatency"), s("-crf"), s("23"), s("-pix_fmt"), s("yuv420p")]);
         if sck {
@@ -678,5 +682,52 @@ mod tests {
         assert_eq!(c.backend, Backend::X11);
         assert_eq!(c.backend.overlay(), Overlay::Burned);
         assert_eq!(c.source_size(), (1920, 1200));
+    }
+
+    #[test]
+    fn resolution_presets_scale_and_keep_even_dimensions() {
+        assert_eq!(Resolution::default(), Resolution::P1080);
+        // 16:10 Retina display
+        assert_eq!(Resolution::Native.video_size(2880, 1800), (2880, 1800));
+        assert_eq!(Resolution::P1080.video_size(2880, 1800), (1920, 1200));
+        assert_eq!(Resolution::P720.video_size(2880, 1800), (1280, 800));
+        // 14" MacBook Pro Retina
+        assert_eq!(Resolution::Native.video_size(3024, 1964), (3024, 1964));
+        assert_eq!(Resolution::P1080.video_size(3024, 1964), (1920, 1246));
+        assert_eq!(Resolution::P720.video_size(3024, 1964), (1280, 830));
+        // 16:9 1080p display
+        assert_eq!(Resolution::P1080.video_size(1920, 1080), (1920, 1080));
+        assert_eq!(Resolution::P720.video_size(1920, 1080), (1280, 720));
+        // Portrait display keeps its shape and caps the long edge
+        assert_eq!(Resolution::P720.video_size(1080, 1920), (720, 1280));
+        // Small display never upscales
+        assert_eq!(Resolution::P720.video_size(1024, 768), (1024, 768));
+        // Odd dimensions clamp to even for H.264
+        for r in Resolution::ALL {
+            let (w, h) = r.video_size(1365, 767);
+            assert!(w >= 2 && w % 2 == 0 && h >= 2 && h % 2 == 0, "{r}: {w}x{h}");
+        }
+    }
+
+    #[test]
+    fn resolution_parses_and_formats() {
+        for r in Resolution::ALL {
+            assert_eq!(r.to_string().parse::<Resolution>().unwrap(), r);
+        }
+        assert_eq!("NATIVE".parse::<Resolution>().unwrap(), Resolution::Native);
+        assert_eq!("720P".parse::<Resolution>().unwrap(), Resolution::P720);
+        assert!("4k".parse::<Resolution>().is_err());
+    }
+
+    #[test]
+    fn x11_scales_when_video_differs_from_source() {
+        let mut c = cfg(Backend::X11, false);
+        c.source_px = Some([1920, 1200]);
+        c.width = 1280;
+        c.height = 800;
+        let f = SegmentFiles::in_dir(Path::new("/w"), 1, false);
+        let a = FfmpegCapture::new(c, "/w/log".into()).args(&f);
+        assert!(a.windows(2).any(|w| w[0] == "-video_size" && w[1] == "1920x1200"), "x11grab captures full source: {a:?}");
+        assert!(a.windows(2).any(|w| w[0] == "-vf" && w[1] == "scale=1280:800"), "ffmpeg scales to target: {a:?}");
     }
 }

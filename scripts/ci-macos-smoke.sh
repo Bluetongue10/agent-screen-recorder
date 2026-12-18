@@ -68,25 +68,40 @@ fi
 record_meeting() {
   (sleep 2 && afplay fixtures/audio/call-2spk.wav) &
   local player=$!
-  AGENTREC_FAKE_MIC=fixtures/audio/narration.wav watch 900 "$bin/agentrec" record --seconds 14 --meeting --demo-annotations 2>&1 | tee "$out/record.txt"
+  AGENTREC_FAKE_MIC=fixtures/audio/narration.wav watch 900 "$bin/agentrec" record --seconds 14 --meeting --resolution 720p --demo-annotations 2>&1 | tee "$out/record.txt"
   pkill -P "$player" afplay 2>/dev/null || true
   local bundle
   bundle=$(grep '^ok: ' "$out/record.txt" | sed 's/^ok: \(.*\) (.*/\1/')
   [ -n "$bundle" ] && python3 - "$bundle" <<'PY'
-import json, os, sys
+import json, os, subprocess, sys
 b = sys.argv[1]
 m = json.load(open(os.path.join(b, "manifest.json")))
 t = json.load(open(os.path.join(b, "transcript.json")))
-assert m["video"]["overlay"] == "excluded", m["video"]
+assert m["video"]["overlay"] == "composited", m["video"]
+assert max(m["video"]["width"], m["video"]["height"]) <= 1280, m["video"]
+assert m["video"]["width"] % 2 == 0 and m["video"]["height"] % 2 == 0, m["video"]
 assert m["recorder"]["capture"].startswith("screencapturekit"), m["recorder"]
 inked = [f for f in m["frames"] if f.get("clean_file")]
 assert inked and all(os.path.exists(os.path.join(b, f["clean_file"])) for f in inked), m["frames"]
+# Verify the coral demo box (#FF514D) was composited into video.mp4.
+box = next(a for a in m["annotations"] if a["kind"] == "box")
+bx, by, bw, bh = box["bbox"]
+px_x, px_y = bx, by + bh // 2
+w, h = m["video"]["width"], m["video"]["height"]
+raw = subprocess.check_output([
+    "ffmpeg", "-hide_banner", "-loglevel", "error",
+    "-ss", f"{(box['t_end'] + 200) / 1000:.3f}", "-i", os.path.join(b, "video.mp4"),
+    "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"
+])
+off = (px_y * w + px_x) * 3
+r, g, b_ch = raw[off], raw[off + 1], raw[off + 2]
+assert r > 180 and g < 130 and b_ch < 130, f"expected coral box at ({px_x},{px_y}) in video.mp4, got RGB=({r},{g},{b_ch})"
 you = [w for w in t["words"] if w["track"] == "mic"]
 assert you, "no YOU words from the fixture narration"
 call = [w for w in t["words"] if w["track"] == "system"]
 print("CALL words from afplay through ScreenCaptureKit:", len(call), "(informational; depends on the runner's audio device)")
-print(f"PASS: ScreenCaptureKit meeting capture: {m['video']['width']}x{m['video']['height']}, {m['duration_ms']} ms, "
-      f"{len(you)} YOU words, {len(t['words']) - len(you)} CALL words, {len(inked)} inked frames with clean copies")
+print(f"PASS: ScreenCaptureKit meeting capture: {w}x{h} (720p preset), {m['duration_ms']} ms, overlay={m['video']['overlay']}, "
+      f"box RGB=({r},{g},{b_ch}), {len(you)} YOU words, {len(t['words']) - len(you)} CALL words, {len(inked)} inked frames with clean copies")
 PY
 }
 check "ScreenCaptureKit meeting capture to a validated bundle" record_meeting

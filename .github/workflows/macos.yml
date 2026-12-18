@@ -22,8 +22,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Check the titlebar layout per OS
-        run: node scripts/check-titlebar.mjs
+      - name: Check the titlebar and panel layout
+        run: |
+          node scripts/check-titlebar.mjs
+          node scripts/check-panel.mjs
       - name: Install system packages
         run: |
           sudo apt-get update

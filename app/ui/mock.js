@@ -66,11 +66,15 @@ const library = [
 	{ path: "/home/kaito/Recordings/agentrec/2026-12-14_1540_upload.agentrec", title: "Flaky upload progress bar", mode: "walkthrough", duration_ms: 52000, created_at: "2026-12-14T15:40:00+11:00", thumb: `${BUNDLE}/frames/f01.png` },
 ];
 
-const settings = { mode: params.get("mode") === "meeting" ? "meeting" : "walkthrough", system_audio: params.get("mode") === "meeting", live: params.get("mode") === "meeting", overlay_layout: params.get("layout") === "caption" ? "caption" : "side" };
+const settings = { mode: params.get("mode") === "meeting" ? "meeting" : "walkthrough", system_audio: params.get("mode") === "meeting", live: params.get("mode") === "meeting", overlay_layout: params.get("layout") === "caption" ? "caption" : "side", resolution: params.get("resolution") || "1080p" };
 
 const chord = ["Ctrl", "Alt", "Shift"];
 const setup = {
-	display: { name: "Display 1", width: 1920, height: 1200, fps: 30 },
+	display: {
+		name: "Built-in Retina Display", width: 1920, height: 1200, fps: 30,
+		source: { width: 2880, height: 1800 },
+		resolutions: [{ id: "native", width: 2880, height: 1800 }, { id: "1080p", width: 1920, height: 1200 }, { id: "720p", width: 1280, height: 800 }],
+	},
 	mic: { device: "USB Audio · Shure MV7" },
 	system: { device: "Built-in Audio Analog Stereo (monitor)" },
 	transcriber: { engine: "transcribe.cpp 0.6.0", model: "parakeet-tdt-0.6b-v3", backend: "cpu" },
@@ -158,7 +162,7 @@ const handlers = {
 	toggle_draw: () => setPhase(state.phase === "drawing" ? "recording" : "drawing"),
 	toggle_overlay: () => { state.overlay_visible = !state.overlay_visible; emit("state", state); },
 	cancel_countdown: () => setPhase("idle"),
-	mark: () => emit("toast", { text: "Marked", detail: "key frame queued" }),
+	mark: ({ at }) => { console.log("mark", at); emit("toast", { text: "Marked", detail: "key frame queued" }); },
 	go_idle: () => setPhase("idle", { review_path: null, error: null }),
 	retry: () => setPhase("processing"),
 	draw_commit: ({ ann }) => console.log("draw_commit", ann),

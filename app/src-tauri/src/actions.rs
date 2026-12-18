@@ -342,29 +342,31 @@ fn resume(c: &mut Core) -> Result<()> {
     start_segment(rec)
 }
 
-/// X11 freezes the screen and draws on a captured frame, which is burned
-/// into the video. ScreenCaptureKit leaves agentrec out of the video, so the
-/// draw surface is a transparent window over the live display. The canvas is
-/// sized in video pixels, so pointer points map to video pixels on Retina.
+/// X11 freezes the screen and draws on a still grabbed at display size, which
+/// is burned into the video. ScreenCaptureKit leaves agentrec out of the video,
+/// so the draw surface is a transparent window over the live display. Both
+/// canvases are sized in video pixels, so annotations land in video pixels at
+/// every resolution and on Retina.
 fn open_draw(app: &AppHandle, c: &mut Core) -> Result<()> {
     let rec = c.rec.as_mut().context("no recording")?;
     let d = rec.session.cfg.clone();
+    let url = format!("draw.html?w={}&h={}", d.width, d.height);
     let builder = match d.backend {
         Backend::X11 => {
+            let (sw, sh) = d.source_size();
             rec.freeze_count += 1;
             let shot = rec.session.work_dir.join(format!("freeze-{:02}.png", rec.freeze_count));
             agentrec_media::ffmpeg::run(&[
-                "-f", "x11grab", "-video_size", &format!("{}x{}", d.width, d.height), "-i", &format!("{}+0,0", d.display),
+                "-f", "x11grab", "-video_size", &format!("{sw}x{sh}"), "-i", &format!("{}+0,0", d.display),
                 "-frames:v", "1", "-update", "1", &shot.to_string_lossy(),
             ])?;
-            let url = format!("draw.html?shot={}", urlenc(&shot.to_string_lossy()));
+            let url = format!("{url}&shot={}", urlenc(&shot.to_string_lossy()));
             WebviewWindowBuilder::new(app, "draw", WebviewUrl::App(url.into()))
-                .inner_size(d.width as f64, d.height as f64)
+                .inner_size(sw as f64, sh as f64)
                 .fullscreen(true)
         }
         Backend::ScreenCaptureKit => {
             let (pw, ph) = screen();
-            let url = format!("draw.html?w={}&h={}", d.width, d.height);
             let b = WebviewWindowBuilder::new(app, "draw", WebviewUrl::App(url.into()))
                 .inner_size(pw as f64, ph as f64)
                 .visible_on_all_workspaces(true);

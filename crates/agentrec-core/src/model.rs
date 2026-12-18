@@ -71,16 +71,15 @@ pub struct Recorder {
     pub extra: Extra,
 }
 
-/// How agentrec's own windows (capsule, transcript, draw surface) and the
-/// annotations relate to the video.
+/// How agentrec's own windows and annotations relate to the video.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Overlay {
-    /// agentrec's windows and the annotations are not in the video.
+    // agentrec's windows and the annotations are not in the video.
     Excluded,
-    /// The capture recorded agentrec's windows, drawings included, as they were on screen.
+    // The capture recorded agentrec's windows, drawings included, as they were on screen.
     Burned,
-    /// agentrec's windows are not in the video. Processing drew the annotations onto it.
+    // agentrec's windows are not in the video. Processing drew the annotations onto it.
     Composited,
 }
 

@@ -5,6 +5,7 @@ use anyhow::Context;
 use clap::{Parser, Subcommand, ValueEnum};
 
 use agentrec_core::{align, attach, bundle, import, schema, validate, Import};
+use agentrec_media::capture::Resolution;
 
 #[derive(Parser)]
 #[command(name = "agentrec", version, about = "Screen recordings that coding agents can read")]
@@ -43,6 +44,9 @@ enum Command {
         /// Also record system audio, as Meeting mode does.
         #[arg(long)]
         meeting: bool,
+        /// Recording size preset: native, 1080p or 720p.
+        #[arg(long, default_value_t)]
+        resolution: Resolution,
         /// Add a box and a mark halfway through, to exercise frame rendering.
         #[arg(long)]
         demo_annotations: bool,
@@ -76,7 +80,9 @@ fn main() -> ExitCode {
         Command::Validate { bundle } => cmd_validate(&bundle),
         Command::Schema { kind } => cmd_schema(kind),
         Command::Attach { bundle, file } => cmd_attach(&bundle, &file),
-        Command::Record { seconds, meeting, demo_annotations, capture_only } => cmd_record(seconds, meeting, demo_annotations, capture_only),
+        Command::Record { seconds, meeting, resolution, demo_annotations, capture_only } => {
+            cmd_record(seconds, meeting, resolution, demo_annotations, capture_only)
+        }
         Command::Import { video, transcript, title, out } => cmd_import(&video, &transcript, title.as_deref(), out.as_deref()),
         Command::Process { work_dir } => cmd_process(&work_dir),
         Command::Toggle => cmd_control("toggle"),
@@ -180,14 +186,14 @@ fn cmd_process(work_dir: &Path) -> anyhow::Result<ExitCode> {
     }
 }
 
-fn cmd_record(seconds: u64, meeting: bool, demo_annotations: bool, capture_only: bool) -> anyhow::Result<ExitCode> {
+fn cmd_record(seconds: u64, meeting: bool, resolution: Resolution, demo_annotations: bool, capture_only: bool) -> anyhow::Result<ExitCode> {
     use agentrec_core::Mode;
     use agentrec_media::capture::{wall_us, Capture, CaptureConfig, FfmpegCapture, SegmentFiles};
     use agentrec_media::session::{RecordingSession, SegmentRecord, WallAnnotation};
     use agentrec_media::{ffmpeg, importer, pipeline};
     use std::time::Duration;
 
-    let cfg = CaptureConfig::from_env(meeting, Default::default())?;
+    let cfg = CaptureConfig::from_env(meeting, resolution)?;
     let id = importer::new_id();
     let (created_at, local_stamp) = importer::now_stamps();
     let work_dir = pipeline::library_dir().join(".work").join(&id);
@@ -250,4 +256,22 @@ fn cmd_control(action: &str) -> anyhow::Result<ExitCode> {
     BufReader::new(s).read_line(&mut reply)?;
     println!("{action}: {}", reply.trim());
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn record_cli_parses_resolution_and_defaults_to_1080p() {
+        let def = Cli::try_parse_from(["agentrec", "record"]).unwrap();
+        assert!(matches!(def.command, Command::Record { resolution: Resolution::P1080, .. }));
+
+        for (arg, expected) in [("native", Resolution::Native), ("1080p", Resolution::P1080), ("720p", Resolution::P720)] {
+            let cli = Cli::try_parse_from(["agentrec", "record", "--resolution", arg]).unwrap();
+            assert!(matches!(cli.command, Command::Record { resolution, .. } if resolution == expected));
+        }
+
+        assert!(Cli::try_parse_from(["agentrec", "record", "--resolution", "4k"]).is_err());
+    }
 }

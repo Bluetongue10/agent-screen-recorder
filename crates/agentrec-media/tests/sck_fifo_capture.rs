@@ -98,11 +98,15 @@ fn screencapturekit_segment_processes_into_a_bundle_with_inked_frames() {
     let report = agentrec_core::validate::validate_bundle(&bundle);
     assert!(report.errors.is_empty(), "{:?}", report.errors);
     let m: serde_json::Value = serde_json::from_slice(&std::fs::read(bundle.join("manifest.json")).unwrap()).unwrap();
-    assert_eq!(m["video"]["overlay"], "excluded");
+    assert_eq!(m["video"]["overlay"], "composited");
     assert_eq!(m["source"]["width_px"], 640);
     let inked = m["frames"].as_array().unwrap().iter().find(|f| f["annotations"].as_array().unwrap().iter().any(|a| a == "a1")).expect("a frame for a1");
     assert!(bundle.join(inked["clean_file"].as_str().unwrap()).exists());
     let px = tiny_skia::Pixmap::load_png(bundle.join(inked["file"].as_str().unwrap())).unwrap().pixel(40, 90).unwrap().demultiply();
     assert_eq!([px.red(), px.green(), px.blue()], [0x22, 0xB8, 0xF0], "box edge drawn on the key frame");
+    let vid_frame = dir.join("video-check.png");
+    ffmpeg::extract_frame(&bundle.join("video.mp4"), inked["t"].as_u64().unwrap(), &vid_frame).unwrap();
+    let vpx = tiny_skia::Pixmap::load_png(&vid_frame).unwrap().pixel(40, 90).unwrap().demultiply();
+    assert!(vpx.red() < 90 && vpx.green() > 140 && vpx.blue() > 200, "box edge composited into video.mp4, got {:?}", [vpx.red(), vpx.green(), vpx.blue()]);
     std::fs::remove_dir_all(&dir).unwrap();
 }

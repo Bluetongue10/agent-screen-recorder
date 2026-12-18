@@ -32,7 +32,7 @@ This runs `cargo build --release --workspace` and `npx @tauri-apps/cli@2 build -
 
 On first use, the app downloads the transcription model (740 MB) to `~/Library/Application Support/agentrec/models`. Settings live in the same folder. Recordings stay in `~/Recordings/agentrec`, the same place as on Linux, so the CLI and docs read the same on both.
 
-Shortcuts are the same chord as on Linux: hold **⌃⌥⇧** (Control, Option, Shift) and press **Space**, **D**, **M**, **P**, **T** or **A**. agentrec leaves its own windows out of the video, so the capsule, the transcript and the draw surface never appear in it. Key frames get the drawings painted in, and the manifest says `"overlay": "excluded"`.
+Shortcuts are the same chord as on Linux: hold **⌃⌥⇧** (Control, Option, Shift) and press **Space**, **D**, **M**, **P**, **T** or **A**. agentrec leaves its own windows (panel, capsule, live transcript, draw toolbar) out of the capture, then composites your drawings and placed marks onto `video.mp4` during processing (manifest `"overlay": "composited"`). Key frames keep both inked (`frames/fNN.png`) and clean (`frames/fNN.clean.png`) copies. You can pick **Native**, **1080p** (default), or **720p** in the Screen card or pass `--resolution` to `agentrec record`.
 
 ### Manual test on a Mac
 
@@ -41,7 +41,7 @@ Walkthrough:
 2. Press ⌃⌥⇧Space. After the countdown the capsule floats at the top, above the full-screen app.
 3. Press ⌃⌥⇧D. The screen dims slightly and the pointer becomes a crosshair. Draw a box (B), an arrow (A), a pen stroke (P), a highlight (H) and a spotlight (S). Press M over a spot to mark it, then Esc. Clicks now reach the app below again.
 4. Talk for a few seconds, press ⌃⌥⇧P twice to pause and resume, then ⌃⌥⇧Space to stop.
-5. Review opens. Check that the video has no capsule or ink, that frame f02 shows your drawings in the right places, and that the transcript has your words as YOU.
+5. Review opens. Check that `video.mp4` shows your drawings and marks without the capsule, panel or live transcript, that frame f02 shows your drawings in the right places, and that the transcript has your words as YOU.
 6. Click **Copy for agent**, then paste into a terminal with `pbpaste`.
 
 Meeting:

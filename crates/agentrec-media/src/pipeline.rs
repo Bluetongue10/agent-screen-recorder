@@ -133,10 +133,11 @@ fn finalise_video(s: &RecordingSession, tl: &Timeline, out: &Path) -> Result<()>
         graph += "[mix0]anull[aac]";
     }
     let video = out.join("video.nosubs.mp4");
+    let crf = if s.cfg.backend != crate::capture::Backend::X11 && !s.annotations.is_empty() { "18" } else { "23" };
     args.extend([
         "-filter_complex".into(), graph,
         "-map".into(), "[v]".into(), "-map".into(), "[aac]".into(),
-        "-c:v".into(), "libx264".into(), "-preset".into(), "veryfast".into(), "-crf".into(), "23".into(),
+        "-c:v".into(), "libx264".into(), "-preset".into(), "veryfast".into(), "-crf".into(), crf.into(),
         "-pix_fmt".into(), "yuv420p".into(), "-c:a".into(), ffmpeg::AAC.into(), "-b:a".into(), "128k".into(),
         "-movflags".into(), "+faststart".into(), video.to_string_lossy().into_owned(),
         "-map".into(), "[wav0]".into(), "-c:a".into(), "pcm_s16le".into(), "-map_metadata".into(), "-1".into(),
@@ -344,6 +345,41 @@ pub fn write_captioned(dir: &Path, m: &mut Manifest, t: &Transcript, video_in: &
     bundle::write_bundle_files(dir, m, t)
 }
 
+fn write_composited_captioned(dir: &Path, m: &mut Manifest, t: &Transcript, video_in: &Path, spans: &[ink::OverlaySpan]) -> Result<()> {
+    let ov_dir = dir.join(".overlays");
+    std::fs::create_dir_all(&ov_dir)?;
+    // Group spans that show the exact same annotations so each unique overlay
+    // PNG is rendered and decoded only once.
+    let mut grouped: Vec<(Vec<usize>, Vec<(Ms, Option<Ms>)>)> = vec![];
+    for span in spans {
+        if let Some((_, ranges)) = grouped.iter_mut().find(|(anns, _)| *anns == span.annotations) {
+            ranges.push((span.start_ms, span.end_ms));
+        } else {
+            grouped.push((span.annotations.clone(), vec![(span.start_ms, span.end_ms)]));
+        }
+    }
+    let mut layers: Vec<(PathBuf, String)> = Vec::with_capacity(grouped.len());
+    let build = (|| -> Result<()> {
+        for (i, (indices, ranges)) in grouped.iter().enumerate() {
+            let png = ov_dir.join(format!("ov-{i:03}.png"));
+            ink::render_overlay(m.video.width, m.video.height, &m.annotations, indices, &png)?;
+            layers.push((png, ffmpeg::enable_expr(ranges)));
+        }
+        let vtt = dir.join("captions.vtt");
+        std::fs::write(&vtt, captions::render_vtt(t))?;
+        let out = dir.join("video.mp4.tmp.mp4");
+        ffmpeg::composite_and_mux_subtitles(video_in, &vtt, &layers, &out)?;
+        std::fs::rename(&out, dir.join("video.mp4"))?;
+        Ok(())
+    })();
+    let _ = std::fs::remove_dir_all(&ov_dir);
+    build?;
+    m.video.overlay = Overlay::Composited;
+    m.captions = Some("captions.vtt".into());
+    m.video.subtitles = Some("mov_text".into());
+    bundle::write_bundle_files(dir, m, t)
+}
+
 pub fn process(
     engine: &dyn Fn() -> Result<Engine>,
     s: &RecordingSession,
@@ -471,7 +507,16 @@ pub fn process(
         Ok(())
     })());
     step!(5, (|| {
-        write_captioned(&dir, &mut m, &transcript, &video_in)?;
+        let spans = if s.cfg.backend != crate::capture::Backend::X11 {
+            ink::overlay_spans(&m.annotations, m.duration_ms)
+        } else {
+            vec![]
+        };
+        if spans.is_empty() {
+            write_captioned(&dir, &mut m, &transcript, &video_in)?;
+        } else {
+            write_composited_captioned(&dir, &mut m, &transcript, &video_in, &spans)?;
+        }
         std::fs::remove_file(&video_in)?;
         Ok(())
     })());
