@@ -1,3 +1,4 @@
+use crate::shortcuts::Shortcuts;
 use agentrec_core::Mode;
 use agentrec_media::capture::{FfmpegCapture, Resolution, SegmentFiles};
 use agentrec_media::live::{LiveHandle, LiveSource};
@@ -5,10 +6,10 @@ use agentrec_media::pipeline::Progress;
 use agentrec_media::recorder::Phase;
 use agentrec_media::session::RecordingSession;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     pub mode: Mode,
     pub system_audio: bool,
@@ -16,11 +17,13 @@ pub struct Settings {
     pub overlay_layout: String,
     #[serde(default)]
     pub resolution: Resolution,
+    #[serde(default)]
+    pub shortcuts: Shortcuts,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { mode: Mode::Walkthrough, system_audio: false, live: false, overlay_layout: "side".into(), resolution: Resolution::default() }
+        Settings { mode: Mode::Walkthrough, system_audio: false, live: false, overlay_layout: "side".into(), resolution: Resolution::default(), shortcuts: Shortcuts::default() }
     }
 }
 
@@ -30,12 +33,17 @@ fn settings_path() -> PathBuf {
 
 impl Settings {
     pub fn load() -> Self {
-        std::fs::read(settings_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        Self::load_from(&settings_path())
     }
     pub fn save(&self) {
-        let p = settings_path();
-        let _ = std::fs::create_dir_all(p.parent().unwrap());
-        let _ = std::fs::write(p, serde_json::to_vec_pretty(self).unwrap());
+        self.save_to(&settings_path());
+    }
+    fn load_from(path: &Path) -> Self {
+        std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    }
+    fn save_to(&self, path: &Path) {
+        let _ = std::fs::create_dir_all(path.parent().unwrap());
+        let _ = std::fs::write(path, serde_json::to_vec_pretty(self).unwrap());
     }
 }
 
@@ -141,5 +149,31 @@ impl Core {
             review_path: self.review_path.as_ref().map(|p| p.to_string_lossy().into_owned()),
             error: self.error.clone(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn shortcuts_survive_a_restart_and_old_files_get_the_defaults() {
+        let dir = std::env::temp_dir().join(format!("agentrec-settings-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        assert_eq!(Settings::load_from(&path), Settings::default());
+
+        let mut chosen = Settings { live: true, ..Default::default() };
+        chosen.shortcuts = serde_json::from_value(json!({ "draw": "Ctrl+Alt+K", "panel": "F9" })).unwrap();
+        chosen.save_to(&path);
+        assert_eq!(Settings::load_from(&path), chosen);
+
+        // As written before shortcuts could be changed.
+        let old = json!({ "mode": "meeting", "system_audio": true, "live": true, "overlay_layout": "caption", "resolution": "720p" });
+        std::fs::write(&path, old.to_string()).unwrap();
+        let loaded = Settings::load_from(&path);
+        assert_eq!((loaded.mode, loaded.overlay_layout.as_str()), (Mode::Meeting, "caption"));
+        assert_eq!(loaded.shortcuts, Shortcuts::default());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

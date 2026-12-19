@@ -68,7 +68,18 @@ const library = [
 
 const settings = { mode: params.get("mode") === "meeting" ? "meeting" : "walkthrough", system_audio: params.get("mode") === "meeting", live: params.get("mode") === "meeting", overlay_layout: params.get("layout") === "caption" ? "caption" : "side", resolution: params.get("resolution") || "1080p" };
 
-const chord = ["Ctrl", "Alt", "Shift"];
+const mac = /Macintosh/.test(navigator.userAgent);
+const SYMBOLS = { Ctrl: "⌃", Alt: "⌥", Shift: "⇧", Super: "⌘" };
+const LABELS = { toggle: "start/stop", draw: "draw", pause: "pause", mark: "mark", overlay: "transcript", panel: "panel" };
+const KEYS = { toggle: "Space", draw: "D", pause: "P", mark: "M", overlay: "T", panel: "A" };
+/** `?taken=panel` starts with that action's shortcut in use by another app. */
+function shortcutEntry(action, text, error = null) {
+	const show = (names) => names.map((k) => (mac && SYMBOLS[k]) || k);
+	const join = (keys) => keys.join(mac ? "" : "+");
+	const typed = Object.entries(SYMBOLS).reduce((t, [name, symbol]) => t.replace(symbol, `${name}+`), text).split("+");
+	return { action, label: LABELS[action], keys: show(typed), text: join(show(typed)), default: join(show(["Ctrl", "Alt", "Shift", KEYS[action]])), error };
+}
+
 const setup = {
 	display: {
 		name: "Built-in Retina Display", width: 1920, height: 1200, fps: 30,
@@ -81,14 +92,7 @@ const setup = {
 	library_dir: "/home/kaito/Recordings/agentrec",
 	free_gb: 38,
 	settings,
-	shortcuts: [
-		{ action: "toggle", keys: [...chord, "Space"], label: "start/stop" },
-		{ action: "draw", keys: [...chord, "D"], label: "draw" },
-		{ action: "pause", keys: [...chord, "P"], label: "pause" },
-		{ action: "mark", keys: [...chord, "M"], label: "mark" },
-		{ action: "overlay", keys: [...chord, "T"], label: "transcript" },
-		{ action: "panel", keys: [...chord, "A"], label: "panel" },
-	],
+	shortcuts: Object.keys(KEYS).map((a) => shortcutEntry(a, `Ctrl+Alt+Shift+${KEYS[a]}`, params.get("taken") === a ? "This is not available. The system or another app may be using it." : null)),
 };
 
 const phase = params.get("phase") || "idle";
@@ -153,6 +157,16 @@ const handlers = {
 	get_state: () => state,
 	get_setup: () => setup,
 	set_settings: ({ settings: s }) => { Object.assign(settings, s); state.mode = settings.mode; emit("state", state); },
+	get_shortcuts: () => setup.shortcuts,
+	// shortcuts.rs has the real rules. This refuses only a repeat, to show how the dialog reports one.
+	set_shortcuts: ({ shortcuts }) => {
+		const list = Object.keys(KEYS).map((a) => shortcutEntry(a, shortcuts[a]));
+		const twice = list.find((s, i) => list.findIndex((o) => o.text === s.text) < i);
+		if (twice) throw { action: twice.action, message: `${twice.text} is already used for ${list.find((s) => s.text === twice.text).label}.` };
+		setup.shortcuts = list;
+		emit("shortcuts", list);
+	},
+	hold_shortcuts: ({ held }) => { (globalThis.holds ??= []).push(held); },
 	list_library: () => library,
 	open_bundle: ({ path }) => setPhase("review", { review_path: path }),
 	load_bundle: ({ path }) => ({ path, manifest, transcript }),

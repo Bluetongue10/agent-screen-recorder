@@ -95,14 +95,95 @@ function renderChrome() {
 const kbds = (keys) => keys.map((k) => `<span class="kbd">${esc(k)}</span>`).join("");
 const shortcut = (action) => setup?.shortcuts.find((s) => s.action === action)?.keys || [];
 
+/** Actions that share modifiers sit behind one set of modifier keycaps. */
 function shortcutBar() {
-	const list = setup?.shortcuts || [];
-	const chord = list[0]?.keys.slice(0, -1) || [];
-	const shared = list.every((s) => s.keys.slice(0, -1).join("+") === chord.join("+"));
-	const pairs = list.map((s) => `<span class="pair">${kbds(shared ? s.keys.slice(-1) : s.keys)}${esc(s.label)}</span>`).join("");
+	const groups = new Map();
+	for (const s of setup?.shortcuts || []) {
+		const chord = s.keys.slice(0, -1).join("+");
+		groups.set(chord, [...(groups.get(chord) || []), s]);
+	}
+	const pair = (s) => `<span class="pair ${s.error ? "bad" : ""}" title="${esc(s.error)}">${kbds(s.keys.slice(-1))}${esc(s.label)}${s.error ? " · not working" : ""}</span>`;
+	const group = (list) => {
+		const chord = list[0].keys.slice(0, -1);
+		return `<span class="set">${chord.length ? `<span class="chord">${kbds(chord)}<span class="plus">+</span></span>` : ""}${list.map(pair).join("")}</span>`;
+	};
 	return `<div class="shortcuts"><span class="label" style="color:var(--ink-3)">Shortcuts</span>
-		${shared && chord.length ? `<span class="chord">${kbds(chord)}<span class="plus">+</span></span>` : ""}${pairs}
-		<span class="grow" style="flex:1"></span></div>`;
+		<span class="sets">${[...groups.values()].map(group).join("")}</span><button class="btn ghost sm" data-act="shortcuts">Edit</button></div>`;
+}
+
+let recorder = null;
+let held = Promise.resolve();
+/** In order, so a quick stop and start cannot leave the shortcuts switched off. */
+const holdShortcuts = (on) => { held = held.then(() => invoke("hold_shortcuts", { held: on })).catch(console.error); };
+
+/** Fills `input` with the next combination pressed. The global shortcuts are off meanwhile, so one in use can be pressed too. */
+function recordInto(input) {
+	const before = input.value;
+	const mac = document.documentElement.dataset.os === "macos";
+	const mods = [["ctrlKey", "⌃", "Ctrl"], ["altKey", "⌥", "Alt"], ["shiftKey", "⇧", "Shift"], ["metaKey", "⌘", "Super"]];
+	const button = input.parentElement.querySelector("[data-record]");
+	let superDown = false;
+	const stop = (text = before) => {
+		recorder = null;
+		input.value = text;
+		input.readOnly = false;
+		button.setAttribute("aria-pressed", "false");
+		input.removeEventListener("blur", cancel);
+		for (const type of ["keydown", "keyup"]) window.removeEventListener(type, onKey, true);
+		holdShortcuts(false);
+	};
+	const cancel = () => stop();
+	const onKey = (e) => {
+		e.preventDefault();
+		e.stopPropagation();
+		// WebKitGTK leaves metaKey false while Super is down.
+		if (/^(Meta|OS)/.test(e.code)) superDown = e.type === "keydown";
+		const names = mods.filter(([flag]) => e[flag] || (flag === "metaKey" && superDown)).map(([, symbol, name]) => mac ? symbol : name);
+		const join = (parts) => parts.join(mac ? "" : "+");
+		if (e.type === "keyup" || /^(Control|Alt|Shift|Meta|OS)/.test(e.code)) { input.value = names.length ? join([...names, "…"]) : ""; return; }
+		if (e.code === "Escape" && !names.length) return cancel();
+		// X11 registers the letter a key types, macOS the position of the key.
+		const key = !mac && /^[a-z]$/i.test(e.key) ? e.key.toUpperCase() : e.code.replace(/^(Key|Digit|Arrow)/, "");
+		stop(join([...names, key]));
+	};
+	recorder = { input, cancel };
+	input.value = "";
+	input.readOnly = true;
+	input.focus();
+	button.setAttribute("aria-pressed", "true");
+	input.addEventListener("blur", cancel);
+	for (const type of ["keydown", "keyup"]) window.addEventListener(type, onKey, true);
+	holdShortcuts(true);
+}
+
+function shortcutDialog() {
+	const rows = setup.shortcuts.map((s) => `<div class="keyrow"><label for="key-${s.action}">${esc(s.label)}</label>
+		<input class="rfield" id="key-${s.action}" name="${s.action}" value="${esc(s.text)}" placeholder="Press keys, Esc to cancel" autocomplete="off" spellcheck="false" aria-describedby="why-${s.action}">
+		<button class="rbtn" data-record aria-pressed="false">Record</button><div class="why" id="why-${s.action}" role="alert">${esc(s.error)}</div></div>`).join("");
+	openDialog({
+		title: "agentrec · shortcuts",
+		body: `Click Record and press the keys, or type them. These work from any app.${rows}<button class="rbtn reset" data-reset>Reset to defaults</button>`,
+		actions: [{ act: "cancel", label: "Cancel" }, { act: "save", label: "Save", def: true }],
+		onAction: async (_, shortcuts) => {
+			for (const why of modal.querySelectorAll(".why")) why.textContent = "";
+			await invoke("set_shortcuts", { shortcuts }).catch((err) => {
+				const why = document.getElementById(`why-${err.action}`);
+				if (!why) toast({ text: "Shortcuts not saved", detail: String(err), bad: true });
+				else { why.textContent = err.message; document.getElementById(`key-${err.action}`).select(); }
+				throw err;
+			});
+		},
+	});
+	const body = modal.querySelector(".body");
+	// Keeps the focus in the field, because losing it stops the recorder.
+	body.onmousedown = (e) => { if (e.target.closest("[data-record]")) e.preventDefault(); };
+	body.onclick = (e) => {
+		const input = e.target.closest("[data-record]")?.parentElement.querySelector("input");
+		const again = recorder?.input === input;
+		if (input || e.target.closest("[data-reset]")) recorder?.cancel();
+		if (input && !again) recordInto(input);
+		if (e.target.closest("[data-reset]")) for (const s of setup.shortcuts) document.getElementById(`key-${s.action}`).value = s.default;
+	};
 }
 
 /** macOS first run: what is missing before a recording can start, and where to turn it on. */
@@ -328,6 +409,7 @@ document.addEventListener("click", async (e) => {
 		return render();
 	}
 	if (act === "import") importDialog();
+	else if (act === "shortcuts") shortcutDialog();
 	else if (act === "start") call("start_recording");
 	else if (act === "stop") call("stop_recording");
 	else if (act === "pause") call("toggle_pause");
@@ -338,6 +420,13 @@ document.addEventListener("click", async (e) => {
 listen("state", apply);
 listen("toast", toast);
 listen("library", refreshLibrary);
+listen("shortcuts", (list) => {
+	if (!setup) return;
+	setup.shortcuts = list;
+	if (state?.phase === "review") return;
+	shown = "";
+	render();
+});
 setup = await invoke("get_setup");
 await refreshLibrary();
 apply(await invoke("get_state"));

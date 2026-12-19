@@ -4,6 +4,7 @@ mod hotkeys;
 #[cfg(target_os = "macos")]
 mod macos;
 mod media;
+mod shortcuts;
 mod state;
 
 use std::sync::{Arc, Mutex};
@@ -22,6 +23,9 @@ fn main() {
             commands::get_state,
             commands::get_setup,
             commands::set_settings,
+            commands::get_shortcuts,
+            commands::set_shortcuts,
+            commands::hold_shortcuts,
             commands::list_library,
             commands::open_bundle,
             commands::load_bundle,

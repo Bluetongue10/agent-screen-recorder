@@ -6,7 +6,26 @@ Record your display, narrate a walkthrough, or capture both sides of a meeting. 
 
 See [the build notes](BUILD-NOTES.md) for dependencies, fixture audio, and test results. Start the app with `./scripts/run-linux.sh`. On first use, the app downloads the transcription model. Recordings stay in `~/Recordings/agentrec`.
 
-Hold **Ctrl+Alt+Shift** and press **Space** to start or stop, **D** to draw, **M** to mark, **P** to pause or resume, and **T** to toggle the transcript. While drawing, use **B** for a box, **A** for an arrow, **P** for pen, **H** for highlighter, and **S** for spotlight. Press **Esc** to return to the live display.
+While drawing, use **B** for a box, **A** for an arrow, **P** for pen, **H** for highlighter, and **S** for spotlight. Press **Esc** to return to the live display.
+
+## Shortcuts
+
+These work from any app. The defaults are:
+
+| Action | Linux | macOS |
+| --- | --- | --- |
+| Start or stop recording | Ctrl+Alt+Shift+Space | ⌃⌥⇧Space |
+| Draw | Ctrl+Alt+Shift+D | ⌃⌥⇧D |
+| Pause or resume | Ctrl+Alt+Shift+P | ⌃⌥⇧P |
+| Mark this moment | Ctrl+Alt+Shift+M | ⌃⌥⇧M |
+| Show or hide the live transcript | Ctrl+Alt+Shift+T | ⌃⌥⇧T |
+| Open the control panel | Ctrl+Alt+Shift+A | ⌃⌥⇧A |
+
+To change them, click **Edit** in the Shortcuts bar at the bottom of the control panel. Click **Record** and press the new keys, or type them, for example `Ctrl+Alt+K` or `Cmd+Shift+K`. Click **Save** to use them at once. **Reset to defaults** fills in the table above, and **Save** applies it.
+
+A shortcut needs Ctrl, Alt or Super (⌃ or ⌘ on a Mac) so that it does not get in the way of typing. Function keys work alone. Two actions cannot share a shortcut. If the system refuses a shortcut, usually because another app holds it, the editor says so and the old one keeps working. If that happens to a saved shortcut when agentrec starts, the Shortcuts bar marks it "not working".
+
+The choices are saved under `shortcuts` in `settings.json`, in `~/.config/agentrec` on Linux and `~/Library/Application Support/agentrec` on macOS.
 
 ## Run on macOS
 
@@ -32,9 +51,11 @@ This runs `cargo build --release --workspace` and `npx @tauri-apps/cli@2 build -
 
 On first use, the app downloads the transcription model (740 MB) to `~/Library/Application Support/agentrec/models`. Settings live in the same folder. Recordings stay in `~/Recordings/agentrec`, the same place as on Linux, so the CLI and docs read the same on both.
 
-Shortcuts are the same chord as on Linux: hold **⌃⌥⇧** (Control, Option, Shift) and press **Space**, **D**, **M**, **P**, **T** or **A**. agentrec leaves its own windows (panel, capsule, live transcript, draw toolbar) out of the capture, then composites your drawings and placed marks onto `video.mp4` during processing (manifest `"overlay": "composited"`). Key frames keep both inked (`frames/fNN.png`) and clean (`frames/fNN.clean.png`) copies. You can pick **Native**, **1080p** (default), or **720p** in the Screen card or pass `--resolution` to `agentrec record`.
+agentrec leaves its own windows (panel, capsule, live transcript, draw toolbar) out of the capture, then composites your drawings and placed marks onto `video.mp4` during processing (manifest `"overlay": "composited"`). Key frames keep both inked (`frames/fNN.png`) and clean (`frames/fNN.clean.png`) copies. You can pick **Native**, **1080p** (default), or **720p** in the Screen card or pass `--resolution` to `agentrec record`.
 
 ### Manual test on a Mac
+
+These steps use the default [shortcuts](#shortcuts).
 
 Walkthrough:
 1. Open agentrec, grant access, and keep Walkthrough selected. Put a full-screen app such as Safari on the display.
@@ -49,5 +70,10 @@ Meeting:
 2. CALL lines appear in the transcript overlay within a few seconds, and YOU lines when you talk. ⌃⌥⇧T hides and shows the overlay.
 3. Mute the call for 10 seconds. The capsule shows "No call audio".
 4. Stop. Review shows YOU and CALL rows, and `agentrec validate ~/Recordings/agentrec/<bundle>` prints `ok`.
+
+Shortcuts:
+1. Click **Edit** in the Shortcuts bar, then **Record** beside draw. Press ⇧⌘K and click **Save**. The bar and the hint under **Start recording** show ⇧⌘K.
+2. Start recording in another app. ⇧⌘K opens the draw surface and ⌃⌥⇧D does nothing.
+3. Quit and reopen agentrec. ⇧⌘K is still set. Use **Reset to defaults** and **Save** to go back.
 
 The [Pixel pulse artwork](assets/logo/) includes the original JT-1 icon and its recording animation.
