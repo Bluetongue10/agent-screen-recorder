@@ -7,7 +7,8 @@ let state = null;
 let setup = null;
 let library = [];
 let shown = "";
-let sourcePickerOpen = false;
+/** The kind of source list that is open, or null. The saved source changes only when a row is picked. */
+let picker = null;
 let clock = { base: 0, at: 0, running: false };
 
 const RECORDING = new Set(["countdown", "recording", "drawing", "paused"]);
@@ -37,78 +38,166 @@ function windowLabel(w) {
 	return `${app} — ${title}`;
 }
 
+/**
+ * What the Screen card shows. `name` is the saved choice, even when it is gone, so the user knows what comes back.
+ * `records`, `pw` and `ph` describe what would record right now: the saved source, or the main display in its place.
+ */
 function resolveUiSource() {
 	const sel = setup?.settings?.source || { kind: "display" };
 	const displays = setup?.sources?.displays || [];
 	const windows = setup?.sources?.windows || [];
-	const mainDisp = displays.find((d) => d.main) || displays[0] || null;
+	const base = setup?.display;
+	const mainDisp = displays.find((d) => d.main) || displays[0]
+		|| { id: base?.id || "", name: base?.name || "No display", main: true, pixel_width: base?.source?.width || 0, pixel_height: base?.source?.height || 0 };
+	const now = (src, records) => ({ records, pw: src.pixel_width, ph: src.pixel_height });
 	if (sel.kind === "window") {
-		const hit = windows.find((w) => w.id === sel.id) || null;
-		if (hit) {
-			return {
-				kind: "window", id: hit.id, name: windowLabel(hit), app: hit.app, title: hit.title,
-				pw: hit.pixel_width, ph: hit.pixel_height, main: false, missing: false,
-			};
-		}
-		if (windows.length === 0) {
-			return {
-				kind: "window", id: sel.id || "", name: "No open windows", app: "", title: "",
-				pw: mainDisp?.pixel_width ?? setup?.display?.source?.width ?? 0,
-				ph: mainDisp?.pixel_height ?? setup?.display?.source?.height ?? 0,
-				main: false, missing: true,
-			};
-		}
-		const fallback = mainDisp || { id: setup?.display?.id || "", name: setup?.display?.name || "No display", main: true, pixel_width: setup?.display?.source?.width || 0, pixel_height: setup?.display?.source?.height || 0 };
-		return {
-			kind: "window", id: sel.id || "", name: sel.title || sel.app || "Window closed",
-			app: sel.app || "", title: sel.title || "",
-			pw: fallback.pixel_width, ph: fallback.pixel_height, main: false, missing: true,
-		};
+		const hit = sel.id ? windows.find((w) => w.id === sel.id) : null;
+		if (hit) return { kind: "window", id: hit.id, name: windowLabel(hit), main: false, missing: false, ...now(hit, windowLabel(hit)) };
+		const name = sel.app || sel.title ? windowLabel(sel) : "Closed window";
+		return { kind: "window", id: sel.id || "", name, main: false, missing: true, ...now(mainDisp, mainDisp.name) };
 	}
-	const hit = (sel.id ? displays.find((d) => d.id === sel.id) : null) || mainDisp;
-	if (hit) {
-		return {
-			kind: "display", id: hit.id, name: hit.name, main: !!hit.main,
-			pw: hit.pixel_width, ph: hit.pixel_height, missing: false,
-		};
-	}
-	return {
-		kind: "display", id: setup?.display?.id || "", name: setup?.display?.name || "No display",
-		main: true, pw: setup?.display?.source?.width || 0, ph: setup?.display?.source?.height || 0, missing: false,
-	};
+	const hit = sel.id ? displays.find((d) => d.id === sel.id) : mainDisp;
+	if (hit) return { kind: "display", id: hit.id, name: hit.name, main: !!hit.main, missing: false, ...now(hit, hit.name) };
+	return { kind: "display", id: sel.id, name: sel.name || `Display ${sel.id}`, main: false, missing: true, ...now(mainDisp, mainDisp.name) };
 }
 
-function renderSourcePopover(isWindow, displays, windows, active) {
-	const items = isWindow
-		? (windows.length
-			? windows.map((w) => {
-				const on = active.kind === "window" && active.id === w.id;
-				return `<button class="source-opt ${on ? "on" : ""}" data-pick-window="${esc(w.id)}">
-					<span class="i i-window"></span>
-					<span class="so-text"><span class="so-app">${esc(w.app || "Window")}</span><span class="so-title">${esc(w.title)}</span></span>
-					<span class="so-dims">${w.pixel_width}×${w.pixel_height}</span>
-					${on ? `<span class="i i-check so-ck"></span>` : ""}
-				</button>`;
-			}).join("")
-			: `<div class="source-empty">No open application windows found.<br>Open a window and click Refresh.</div>`)
-		: (displays.length
-			? displays.map((d) => {
-				const on = active.kind === "display" && active.id === d.id;
-				return `<button class="source-opt ${on ? "on" : ""}" data-pick-display="${esc(d.id)}">
-					<span class="i i-display"></span>
-					<span class="so-text"><span class="so-name">${esc(d.name)}${d.main ? `<span class="tag mint">Main</span>` : ""}</span></span>
-					<span class="so-dims">${d.pixel_width}×${d.pixel_height}</span>
-					${on ? `<span class="i i-check so-ck"></span>` : ""}
-				</button>`;
-			}).join("")
-			: `<div class="source-empty">No displays detected.</div>`);
-	return `<div class="card source-pop" role="listbox" aria-label="${isWindow ? "Open windows" : "Connected displays"}">
-		<div class="source-pop-hd">
-			<span class="label">${isWindow ? `Windows (${windows.length})` : `Displays (${displays.length})`}</span>
-			<button class="rbtn" data-act="refresh-sources">Refresh</button>
-		</div>
-		<div class="source-list">${items}</div>
-	</div>`;
+/** The sentence that says the saved source is gone and what records instead. The backend's wording wins while it is current. */
+function fallbackText(active) {
+	if (!active.missing) return "";
+	if (setup.source_fallback) return setup.source_fallback;
+	return active.kind === "window"
+		? `Window "${active.name}" is no longer open; recording ${active.records} instead.`
+		: `Display "${active.name}" is no longer connected; recording ${active.records} instead.`;
+}
+
+function sourceRows(kind, active) {
+	const displays = setup.sources?.displays || [];
+	const windows = setup.sources?.windows || [];
+	const row = (on, attr, id, body) => `<button class="source-opt ${on ? "on" : ""}" role="option" aria-selected="${on}" tabindex="-1" ${attr}="${esc(id)}">${body}${on ? `<span class="i i-check so-ck"></span>` : ""}</button>`;
+	if (kind === "window") return windows.map((w) => row(active.kind === "window" && !active.missing && active.id === w.id, "data-pick-window", w.id,
+		`<span class="i i-window"></span><span class="so-text"><span class="so-app">${esc(w.app || "Window")}</span><span class="so-title">${esc(w.title)}</span></span><span class="so-dims">${w.pixel_width}×${w.pixel_height}</span>`)).join("");
+	return displays.map((d) => row(active.kind === "display" && !active.missing && active.id === d.id, "data-pick-display", d.id,
+		`<span class="i i-display"></span><span class="so-text"><span class="so-name">${esc(d.name)}${d.main ? `<span class="tag mint">Main</span>` : ""}</span></span><span class="so-dims">${d.pixel_width}×${d.pixel_height}</span>`)).join("");
+}
+
+/** A selector that finds the same control after its markup is rebuilt. */
+function focusKey(el) {
+	for (const a of ["pickWindow", "pickDisplay", "sourceKind", "act", "value"]) {
+		if (el?.dataset?.[a] != null) return `[data-${a.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())}="${CSS.escape(el.dataset[a])}"]`;
+	}
+	return null;
+}
+
+/** Replaces an element's markup only when it changed, so focused controls inside it survive. */
+function setHTML(el, html) {
+	if (el.dataset.html === html) return;
+	el.dataset.html = html;
+	el.innerHTML = html;
+}
+
+/** Brings the Screen card, its picker and the summary line up to date without rebuilding the idle view. Keeps focus and the list's scroll. */
+function syncScreen() {
+	const card = main.querySelector(".in.screen");
+	if (!card) return;
+	const focused = card.contains(document.activeElement) ? document.activeElement : null;
+	const key = focusKey(focused);
+	const focusInPop = !!focused?.closest(".source-pop");
+	const list = card.querySelector(".source-list");
+	const scroll = list.scrollTop;
+
+	const s = setup.settings;
+	const d = setup.display;
+	const active = resolveUiSource();
+	const kind = picker || active.kind;
+	const isWindow = active.kind === "window";
+	const resolutions = active.pw > 0 ? RESOLUTION_IDS.map((id) => scaleForResolution(active.pw, active.ph, id)) : d.resolutions;
+	const out = resolutions.find((r) => r.id === s.resolution) || resolutions[0];
+	const native = resolutions.find((r) => r.id === "native");
+	const unscaled = out.width > 0 && out !== native && out.width === native.width && out.height === native.height;
+	const badge = active.missing ? "will fall back" : isWindow ? "single window" : active.main ? "main display" : "display";
+	const warn = fallbackText(active);
+	setHTML(card.querySelector(".screen-info"), `
+		<div class="lab"><span class="label">Screen</span><span class="tag ${active.missing ? "amber" : "mint"}">${badge}</span></div>
+		${active.missing
+			? `<div class="src-warn" role="status" title="${esc(warn)}">${esc(warn)}</div>`
+			: `<div class="row">
+				${isWindow
+					? `<div class="thumb win-thumb"><div class="wt-bar"><i></i><i></i><i></i></div><div class="wt-body"></div></div>`
+					: `<div class="thumb clouds"><div class="w1"></div><div class="w2"></div></div>`}
+				<div class="about"><div class="name" title="${esc(active.name)}">${esc(active.name)}</div><div class="dims">${out.width}×${out.height} · ${d.fps} fps</div><div class="hint">${unscaled ? `Same as Native on this ${isWindow ? "window" : "display"}` : RESOLUTION[out.id].hint}</div></div>
+			</div>`}`);
+	for (const tab of card.querySelectorAll("[data-source-kind]")) tab.setAttribute("aria-selected", String(tab.dataset.sourceKind === kind));
+
+	const items = kind === "window" ? setup.sources?.windows || [] : setup.sources?.displays || [];
+	const label = kind !== active.kind ? (kind === "window" ? "Choose a window…" : "Choose a display…") : active.name;
+	const pick = card.querySelector(".source-pick");
+	pick.title = label;
+	pick.setAttribute("aria-expanded", String(!!picker));
+	pick.querySelector(".src-icon").className = `i i-${kind} src-icon`;
+	pick.querySelector(".grow").textContent = label;
+	pick.querySelector(".source-count").textContent = items.length;
+
+	const pop = card.querySelector(".source-pop");
+	pop.hidden = !picker;
+	pop.querySelector(".source-pop-hd .label").textContent = `${kind === "window" ? "Windows" : "Displays"} (${items.length})`;
+	list.setAttribute("aria-label", kind === "window" ? "Open windows" : "Connected displays");
+	setHTML(list, sourceRows(kind, active));
+	list.hidden = !items.length;
+	const empty = pop.querySelector(".source-empty");
+	empty.hidden = !!items.length;
+	empty.textContent = kind === "window" ? "No open application windows found. Open one, then click Refresh." : "No displays detected.";
+	const notes = setup.sources?.notes || [];
+	setHTML(pop.querySelector(".source-notes"), notes.map((n) => `<p>${esc(n)}</p>`).join(""));
+	pop.querySelector(".source-notes").hidden = !notes.length;
+	const rows = [...list.children];
+	const stop = rows.find((r) => r === document.activeElement) || rows.find((r) => r.classList.contains("on")) || rows[0];
+	for (const r of rows) r.setAttribute("tabindex", r === stop ? "0" : "-1");
+	list.scrollTop = scroll;
+
+	setHTML(card.querySelector(".res-seg"), resolutions.map((r) =>
+		`<button data-setting="resolution" data-value="${r.id}" aria-pressed="${r.id === s.resolution}" title="${r.width}×${r.height}">${RESOLUTION[r.id].label}</button>`).join(""));
+	const note = main.querySelector(".note-src");
+	if (note) note.textContent = `3 s countdown · ${active.records} + mic${s.system_audio ? " + system" : ""}`;
+
+	if (focused && !focused.isConnected) {
+		const again = key && card.querySelector(key);
+		if (again && !again.closest("[hidden]")) again.focus();
+		else if (picker && focusInPop) focusFirstRow(pop);
+	}
+}
+
+function focusRow(row) {
+	for (const r of row.parentElement.children) r.setAttribute("tabindex", r === row ? "0" : "-1");
+	row.focus();
+}
+
+function focusFirstRow(pop) {
+	const rows = [...pop.querySelectorAll('[role="option"]')];
+	const row = rows.find((r) => r.getAttribute("aria-selected") === "true") || rows[0];
+	if (row) focusRow(row);
+	else pop.querySelector("[data-act]").focus();
+}
+
+function openPicker(kind) {
+	picker = kind;
+	syncScreen();
+	const pop = main.querySelector(".source-pop");
+	focusFirstRow(pop);
+	pop.scrollIntoView({ block: "nearest" });
+	refreshSources({ silent: true });
+}
+
+function closePicker({ returnFocus = false } = {}) {
+	picker = null;
+	syncScreen();
+	if (returnFocus) main.querySelector(".source-pick")?.focus();
+}
+
+function saveSource(source) {
+	setup.settings = { ...setup.settings, source };
+	setup.source_fallback = null;
+	closePicker({ returnFocus: true });
+	return call("set_settings", { settings: setup.settings });
 }
 
 const call = (cmd, args) => invoke(cmd, args).catch((err) => { toast({ text: `${cmd} failed`, detail: String(err), bad: true }); throw err; });
@@ -224,23 +313,6 @@ function renderIdle() {
 	if (missing.length) return renderAccess(missing);
 	const s = setup.settings;
 	const meeting = s.mode === "meeting";
-	const d = setup.display;
-	const displays = setup.sources?.displays || [];
-	const windows = setup.sources?.windows || [];
-	const active = resolveUiSource();
-	const isWindow = active.kind === "window";
-	const resolutions = active.pw > 0
-		? RESOLUTION_IDS.map((id) => scaleForResolution(active.pw, active.ph, id))
-		: d.resolutions;
-	const out = resolutions.find((r) => r.id === s.resolution) || resolutions[0];
-	const native = resolutions.find((r) => r.id === "native");
-	const unscaled = out.width > 0 && out !== native && out.width === native.width && out.height === native.height;
-	const badge = isWindow ? (active.missing ? "will fall back" : "single window") : (active.main ? "main display" : "display");
-	const badgeCls = active.missing ? "amber" : "mint";
-	const pickerLabel = isWindow
-		? (active.missing ? (windows.length ? "Choose a window…" : "No open windows") : active.name)
-		: active.name;
-	const count = isWindow ? windows.length : displays.length;
 	main.innerHTML = `<div class="idle">
 		<div class="head">
 			<span class="pill"><span class="i i-check" style="color:var(--mint-ink)"></span>on-device <span class="dot"></span> nothing leaves this machine</span>
@@ -258,30 +330,28 @@ function renderIdle() {
 				<path d="M534 166 C 590 166, 610 62, 660 62"/><path d="M534 176 C 590 176, 610 156, 660 156"/><path d="M534 186 C 590 186, 610 250, 660 250"/>
 			</svg>
 			<div class="in card screen" style="top:0">
-				<div class="lab"><span class="label">Screen</span><span class="tag ${badgeCls}">${badge}</span></div>
-				<div class="row">
-					${isWindow
-						? `<div class="thumb win-thumb"><div class="wt-bar"><i></i><i></i><i></i></div><div class="wt-body"></div></div>`
-						: `<div class="thumb clouds"><div class="w1"></div><div class="w2"></div></div>`}
-					<div class="about"><div class="name" title="${esc(active.name)}">${esc(active.name)}</div><div class="dims">${out.width}×${out.height} · ${d.fps} fps</div><div class="hint">${active.missing ? "Falls back to main display" : unscaled ? `Same as Native on this ${isWindow ? "window" : "display"}` : RESOLUTION[out.id].hint}</div></div>
-				</div>
+				<div class="screen-info"></div>
 				<div class="seg" role="tablist" aria-label="Capture source">
-					<button role="tab" data-source-kind="display" aria-selected="${!isWindow}"><span class="i i-display"></span>Display</button>
-					<button role="tab" data-source-kind="window" aria-selected="${isWindow}"><span class="i i-window"></span>Window</button>
-					<span title="Not in this build"><span class="i i-region"></span>Region</span>
+					<button role="tab" data-source-kind="display"><span class="i i-display"></span>Display</button>
+					<button role="tab" data-source-kind="window"><span class="i i-window"></span>Window</button>
+					<span class="seg-off" aria-disabled="true" title="Region capture is not in this build"><span class="i i-region"></span>Region<span class="off-tag">n/a</span></span>
 				</div>
 				<div class="source-bar">
-					<button class="field source-pick" data-act="toggle-source-picker" aria-expanded="${sourcePickerOpen}" title="${esc(pickerLabel)}">
-						<span class="i i-${isWindow ? "window" : "display"}"></span>
-						<span class="grow">${esc(pickerLabel)}</span>
-						<span class="source-count">${count}</span>
-						<span class="chev">▾</span>
+					<button class="field source-pick" data-act="toggle-source-picker" aria-haspopup="listbox">
+						<span class="src-icon"></span>
+						<span class="grow"></span>
+						<span class="source-count"></span>
+						<span class="i i-chevron chev"></span>
 					</button>
 					<button class="source-refresh" data-act="refresh-sources" title="Refresh displays and windows" aria-label="Refresh sources">↻</button>
+					<div class="card source-pop" hidden>
+						<div class="source-pop-hd"><span class="label"></span><button class="btn ghost sm" data-act="refresh-sources">Refresh</button></div>
+						<div class="source-list" role="listbox"></div>
+						<div class="source-empty"></div>
+						<div class="source-notes"></div>
+					</div>
 				</div>
-				<div class="seg" aria-label="Recording size">${resolutions.map((r) =>
-					`<button data-setting="resolution" data-value="${r.id}" aria-pressed="${r.id === s.resolution}" title="${r.width}×${r.height}">${RESOLUTION[r.id].label}</button>`).join("")}</div>
-				${sourcePickerOpen ? renderSourcePopover(isWindow, displays, windows, active) : ""}
+				<div class="seg res-seg" aria-label="Recording size"></div>
 			</div>
 			<div class="in card" style="top:208px">
 				<div class="lab"><span class="label">Microphone</span><div class="meter" id="mic-meter">${meter(state.levels?.mic || 0, 10, { peak: true })}</div></div>
@@ -309,7 +379,7 @@ function renderIdle() {
 				<div class="word">showtell</div>
 				<button class="btn rec" data-act="start"><span class="i i-rec"></span>Start recording</button>
 				<div class="keys">${kbds(shortcut("toggle"))}</div>
-				<div class="note"><span class="note-src">3 s countdown · ${esc(active.name)} + mic${s.system_audio ? " + system" : ""}</span><br>draw any time with <span style="color:var(--ink-3)">${esc(shortcut("draw").join(" "))}</span></div>
+				<div class="note"><span class="note-src"></span><br>draw any time with <span style="color:var(--ink-3)">${esc(shortcut("draw").join(" "))}</span></div>
 			</div>
 			<div class="col-out">
 				<div class="label mint">The bundle your agent reads</div>
@@ -327,6 +397,7 @@ function renderIdle() {
 		</div>
 		${shortcutBar()}
 	</div>`;
+	syncScreen();
 }
 
 function renderRecording() {
@@ -385,6 +456,7 @@ function render() {
 	if (state.phase === "processing") { shown = key; renderProcessing(); }
 	else if (key !== shown) {
 		shown = key;
+		picker = null;
 		if (state.phase === "idle") renderIdle();
 		else if (RECORDING.has(state.phase)) renderRecording();
 		else if (state.phase === "review") renderReview(main, state.review_path, { call, toast, openDialog, refreshLibrary });
@@ -412,11 +484,14 @@ setInterval(() => {
 	if (el && clock.running) el.textContent = fmtTime(clock.base + performance.now() - clock.at);
 }, 250);
 
+/** Rediscovers displays and windows while the idle panel shows, and updates the Screen card in place. */
 async function refreshSources({ silent = false } = {}) {
-	if (!setup) return;
-	const found = await call("list_sources");
+	if (!setup || state?.phase !== "idle") return;
+	const found = await (silent ? invoke("list_sources").catch(() => null) : call("list_sources"));
+	if (!found || state?.phase !== "idle") return;
 	setup.sources = found;
-	renderIdle();
+	setup.source_fallback = null;
+	syncScreen();
 	if (!silent) {
 		const d = found.displays?.length || 0;
 		const w = found.windows?.length || 0;
@@ -424,19 +499,39 @@ async function refreshSources({ silent = false } = {}) {
 	}
 }
 
+window.addEventListener("focus", () => refreshSources({ silent: true }));
+
 document.addEventListener("keydown", (e) => {
-	if (e.key === "Escape" && sourcePickerOpen) {
-		sourcePickerOpen = false;
-		renderIdle();
+	if (!picker) {
+		if ((e.key === "ArrowDown" || e.key === "ArrowUp") && e.target.closest?.(".source-pick")) {
+			e.preventDefault();
+			openPicker(resolveUiSource().kind);
+		}
+		return;
 	}
+	if (e.key === "Escape" && !modal.classList.contains("open")) {
+		e.preventDefault();
+		return closePicker({ returnFocus: true });
+	}
+	const list = e.target.closest?.(".source-list");
+	if (!list) return;
+	const rows = [...list.children];
+	const i = rows.indexOf(e.target.closest('[role="option"]'));
+	const next = { ArrowDown: rows[Math.min(i + 1, rows.length - 1)], ArrowUp: rows[Math.max(i - 1, 0)], Home: rows[0], End: rows.at(-1) }[e.key];
+	if (!next) return;
+	e.preventDefault();
+	focusRow(next);
+});
+
+/** Tabbing out of the picker closes it, so the open list never strands focus. */
+document.addEventListener("focusout", (e) => {
+	const to = e.relatedTarget;
+	if (picker && to && e.target.closest?.(".source-bar") && !to.closest(".source-bar") && !to.closest("[data-source-kind]")) closePicker();
 });
 
 document.addEventListener("click", async (e) => {
 	const t = e.target;
-	if (sourcePickerOpen && !t.closest(".source-pop") && !t.closest(".source-bar") && !t.closest("[data-source-kind]")) {
-		sourcePickerOpen = false;
-		renderIdle();
-	}
+	if (picker && !t.closest(".source-bar") && !t.closest("[data-source-kind]")) closePicker();
 	const lib = t.closest(".rec-item");
 	if (lib) return call("open_bundle", { path: lib.dataset.path });
 	const mode = t.closest("[data-mode]");
@@ -448,59 +543,18 @@ document.addEventListener("click", async (e) => {
 		return call("set_settings", { settings: setup.settings });
 	}
 	const srcKind = t.closest("[data-source-kind]");
-	if (srcKind && setup) {
-		const kind = srcKind.dataset.sourceKind;
-		const displays = setup.sources?.displays || [];
-		const windows = setup.sources?.windows || [];
-		if (kind === "display") {
-			const cur = setup.settings.source?.kind === "display" && setup.settings.source.id
-				? displays.find((d) => d.id === setup.settings.source.id)
-				: null;
-			const target = cur || displays.find((d) => d.main) || displays[0];
-			setup.settings = {
-				...setup.settings,
-				source: target ? { kind: "display", id: target.id, name: target.name } : { kind: "display" },
-			};
-			sourcePickerOpen = false;
-			renderIdle();
-			return call("set_settings", { settings: setup.settings });
-		}
-		if (kind === "window") {
-			const cur = setup.settings.source?.kind === "window"
-				? windows.find((w) => w.id === setup.settings.source.id)
-				: null;
-			const target = cur || windows[0] || null;
-			setup.settings = {
-				...setup.settings,
-				source: target
-					? { kind: "window", id: target.id, app: target.app, title: target.title }
-					: { kind: "window", id: "" },
-			};
-			sourcePickerOpen = true;
-			renderIdle();
-			if (target) return call("set_settings", { settings: setup.settings });
-			return;
-		}
-	}
+	if (srcKind && setup) return openPicker(srcKind.dataset.sourceKind);
 	const pickDisp = t.closest("[data-pick-display]");
 	if (pickDisp && setup) {
-		const id = pickDisp.dataset.pickDisplay;
-		const d = (setup.sources?.displays || []).find((x) => x.id === id);
-		if (!d) return;
-		setup.settings = { ...setup.settings, source: { kind: "display", id: d.id, name: d.name } };
-		sourcePickerOpen = false;
-		renderIdle();
-		return call("set_settings", { settings: setup.settings });
+		const d = (setup.sources?.displays || []).find((x) => x.id === pickDisp.dataset.pickDisplay);
+		if (d?.id) return saveSource({ kind: "display", id: d.id, name: d.name });
+		return;
 	}
 	const pickWin = t.closest("[data-pick-window]");
 	if (pickWin && setup) {
-		const id = pickWin.dataset.pickWindow;
-		const w = (setup.sources?.windows || []).find((x) => x.id === id);
-		if (!w) return;
-		setup.settings = { ...setup.settings, source: { kind: "window", id: w.id, app: w.app, title: w.title } };
-		sourcePickerOpen = false;
-		renderIdle();
-		return call("set_settings", { settings: setup.settings });
+		const w = (setup.sources?.windows || []).find((x) => x.id === pickWin.dataset.pickWindow);
+		if (w?.id) return saveSource({ kind: "window", id: w.id, app: w.app, title: w.title });
+		return;
 	}
 	const pick = t.closest("[data-setting]");
 	if (pick && setup) {
@@ -522,12 +576,7 @@ document.addEventListener("click", async (e) => {
 	if (privacy) return call("open_privacy", { pane: privacy.dataset.privacy });
 	const act = t.closest("[data-act]")?.dataset.act;
 	if (!act || t.closest("#modal")) return;
-	if (act === "toggle-source-picker") {
-		sourcePickerOpen = !sourcePickerOpen;
-		renderIdle();
-		if (sourcePickerOpen) refreshSources({ silent: true }).catch(() => {});
-		return;
-	}
+	if (act === "toggle-source-picker") return picker ? closePicker({ returnFocus: true }) : openPicker(resolveUiSource().kind);
 	if (act === "refresh-sources") return refreshSources();
 	if (act === "request-access" || act === "check-access") {
 		if (act === "request-access") await call("request_permissions");
@@ -536,7 +585,7 @@ document.addEventListener("click", async (e) => {
 		return render();
 	}
 	if (act === "import") importDialog();
-	else if (act === "start") { sourcePickerOpen = false; call("start_recording"); }
+	else if (act === "start") call("start_recording");
 	else if (act === "stop") call("stop_recording");
 	else if (act === "pause") call("toggle_pause");
 	else if (act === "retry") call("retry");

@@ -96,7 +96,7 @@ export async function renderReview(main, path, ctx) {
 		`<span class="tag">${esc(fmtDate(m.created_at))}</span>`,
 		`<span class="tag">${fmtTime(m.duration_ms)}</span>`,
 		`<span class="tag">${m.video.width}×${m.video.height} · ${m.video.fps} fps</span>`,
-		m.source ? `<span class="tag" title="${esc(m.source.name)}"><span class="i i-${m.source.kind === "window" ? "window" : "display"}"></span>${esc(m.source.name)}</span>` : "",
+		m.source ? `<span class="tag src-tag" title="${esc(m.source.name)}"><span class="i i-${m.source.kind === "window" ? "window" : "display"}"></span><span class="src-name">${esc(m.source.name)}</span></span>` : "",
 		`<span class="tag">${speakers.length} speaker${speakers.length === 1 ? "" : "s"}</span>`,
 		`<span class="tag ${marks.length ? "rec" : ""}">${marks.length} mark${marks.length === 1 ? "" : "s"}</span>`,
 		`<span class="tag">${anns.length - marks.length} drawing${anns.length - marks.length === 1 ? "" : "s"}</span>`,

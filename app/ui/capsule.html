@@ -38,7 +38,10 @@
 	.recdot { animation: blink 1s steps(1) infinite; }
 	@keyframes blink { 50% { opacity: 0; } }
 	.nocall { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 6px; background: rgba(255, 81, 77, .14); border: 1px solid rgba(255, 81, 77, .5); color: var(--rec-hi); font-size: 10.5px; letter-spacing: .06em; white-space: nowrap; }
-	.fallback-pill { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 6px; background: rgba(255, 197, 61, .16); border: 1px solid rgba(255, 197, 61, .5); color: var(--ink-amber); font-size: 10.5px; white-space: nowrap; }
+	.capsule.has-alert { flex-wrap: wrap; align-content: center; row-gap: 1px; }
+	.capsule.has-alert .cbtn { height: 34px; }
+	.capsule.has-alert .grow { align-self: center; height: 1px; }
+	.capsule .alert { flex: 0 0 100%; order: 1; padding-left: 36px; color: var(--ink-amber); font-size: 11px; line-height: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>
 </head>
 <body>

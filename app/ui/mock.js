@@ -85,7 +85,44 @@ const sources = {
 		{ id: "4188", app: "Visual Studio Code", title: "panel.js — showtell", x: 1520, y: 90, width: 1440, height: 900, pixel_width: 2880, pixel_height: 1800, pid: 502 },
 		{ id: "4201", app: "Terminal", title: "zsh — cargo test", x: 300, y: 200, width: 960, height: 640, pixel_width: 960, pixel_height: 640, pid: 503 },
 	],
+	notes: [],
 };
+
+// Scenarios for the checks: ?src= changes what discovery finds, ?sel= saves a source that is gone, ?notes adds discovery notes.
+const SRC = params.get("src");
+if (SRC === "zero") sources.windows = [];
+if (SRC === "one") sources.displays = sources.displays.slice(0, 1);
+if (SRC === "many") sources.windows = Array.from({ length: 30 }, (_, i) => ({ id: String(5000 + i), app: ["Google Chrome", "Slack", "Finder", "Xcode"][i % 4], title: `Window number ${i + 1}`, x: 0, y: 0, width: 1200, height: 800, pixel_width: 2400, pixel_height: 1600, pid: 600 + i }));
+if (SRC === "long") {
+	sources.windows = [
+		{ id: "7001", app: "Google Chrome Helper (Renderer) Extremely Long Application Name", title: "Pull request #4821: Refactor the capture pipeline so that drawings stay aligned with the recorded window across monitors and Retina scales — GitHub", x: 0, y: 0, width: 1440, height: 900, pixel_width: 2880, pixel_height: 1800, pid: 1 },
+		{ id: "7004", app: "Safari", title: `<img src=x onerror="window.pwned=1"> & "quotes"`, x: 0, y: 0, width: 800, height: 600, pixel_width: 800, pixel_height: 600, pid: 4 },
+	];
+}
+if (params.has("notes")) sources.notes = ["Windows cannot be listed because xprop is not installed."];
+if (params.get("sel") === "gonewin") settings.source = { kind: "window", id: "99999", app: "Zoom", title: "Zoom Meeting" };
+if (params.get("sel") === "gonedisp") settings.source = { kind: "display", id: "42", name: "Dell U2720Q" };
+if (params.has("longsrc")) manifest.source = { kind: "window", id: "7001", name: "Google Chrome — Pull request #4821: Refactor the capture pipeline so that drawings stay aligned with the recorded window across monitors — GitHub", width_px: 2880, height_px: 1800 };
+
+/** Replaces what the next `list_sources` call finds, as if windows opened or a monitor was unplugged. */
+export function setSources(next) {
+	Object.assign(sources, structuredClone(next));
+}
+
+/** The backend's fallback sentence for a saved source that cannot be found, or null. */
+function sourceFallback() {
+	const sel = settings.source;
+	const main = sources.displays.find((d) => d.main) || sources.displays[0];
+	if (sel.kind === "window" && !sources.windows.some((w) => w.id === sel.id)) return `Window "${sel.title || sel.app || sel.id}" is no longer open; recording ${main.name} instead.`;
+	if (sel.kind === "display" && sel.id && !sources.displays.some((d) => d.id === sel.id)) return `Display "${sel.name || sel.id}" is no longer connected; recording ${main.name} instead.`;
+	return null;
+}
+function sourceName() {
+	const sel = settings.source;
+	if (sourceFallback()) return (sources.displays.find((d) => d.main) || sources.displays[0]).name;
+	if (sel.kind === "window") { const w = sources.windows.find((x) => x.id === sel.id); return w.title ? `${w.app} — ${w.title}` : w.app; }
+	return (sources.displays.find((d) => d.id === sel.id) || sources.displays.find((d) => d.main)).name;
+}
 
 const chord = ["Ctrl", "Alt", "Shift"];
 const setup = {
@@ -96,7 +133,6 @@ const setup = {
 		resolutions: [{ id: "native", width: 2880, height: 1800 }, { id: "1080p", width: 1920, height: 1200 }, { id: "720p", width: 1280, height: 800 }],
 	},
 	sources,
-	source_fallback: null,
 	mic: { device: "USB Audio · Shure MV7" },
 	system: { device: "Built-in Audio Analog Stereo (monitor)" },
 	transcriber: { engine: "transcribe.cpp 0.6.0", model: "parakeet-tdt-0.6b-v3", backend: "cpu" },
@@ -120,6 +156,9 @@ const state = {
 	countdown: 3,
 	elapsed_ms: phase === "paused" ? 42000 : settings.mode === "meeting" ? 727000 : 42000,
 	levels: { mic: 0.6, system: 0.75 },
+	source_name: sourceName(),
+	source_fallback: ["countdown", "recording", "drawing", "paused"].includes(phase) ? sourceFallback() : null,
+	notice: params.get("notice"),
 	no_call_audio: params.has("nocall"),
 	system_audio: settings.system_audio,
 	overlay_visible: settings.live,
@@ -173,20 +212,20 @@ function prompt(path, task) {
 
 const handlers = {
 	get_state: () => state,
-	get_setup: () => setup,
+	get_setup: () => ({ ...setup, source_fallback: sourceFallback() }),
 	list_sources: () => sources,
 	set_settings: ({ settings: s }) => { Object.assign(settings, s); state.mode = settings.mode; emit("state", state); },
 	list_library: () => library,
 	open_bundle: ({ path }) => setPhase("review", { review_path: path }),
 	load_bundle: ({ path }) => ({ path, manifest, transcript }),
-	start_recording: () => setPhase("countdown", { countdown: 3, elapsed_ms: 0 }),
+	start_recording: () => setPhase("countdown", { countdown: 3, elapsed_ms: 0, source_name: sourceName(), source_fallback: sourceFallback() }),
 	stop_recording: () => setPhase("processing"),
 	toggle_pause: () => setPhase(state.phase === "paused" ? "recording" : "paused"),
 	toggle_draw: () => setPhase(state.phase === "drawing" ? "recording" : "drawing"),
 	toggle_overlay: () => { state.overlay_visible = !state.overlay_visible; emit("state", state); },
 	cancel_countdown: () => setPhase("idle"),
 	mark: ({ at }) => { console.log("mark", at); emit("toast", { text: "Marked", detail: "key frame queued" }); },
-	go_idle: () => setPhase("idle", { review_path: null, error: null }),
+	go_idle: () => setPhase("idle", { review_path: null, error: null, source_fallback: null }),
 	retry: () => setPhase("processing"),
 	draw_commit: ({ ann }) => console.log("draw_commit", ann),
 	draw_undo: () => console.log("draw_undo"),
@@ -204,7 +243,11 @@ const handlers = {
 	import_media: () => BUNDLE,
 };
 
+/** Every command the UI sent, in order, so checks can assert what was saved and when discovery ran. */
+export const calls = [];
+
 export async function invoke(cmd, args) {
+	calls.push({ cmd, args: structuredClone(args ?? null) });
 	const h = handlers[cmd];
 	if (!h) throw new Error(`mock: unknown command ${cmd}`);
 	return structuredClone(h(args) ?? null);

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// The recording size picker in the idle panel's SCREEN card, the idle layout around it, and the
-// draw surface's mapping from screen to video pixels. Runs the UI on its browser mock in headless Chrome.
-//   node scripts/check-panel.mjs [--shots dir] [ui-dir]   (default app/ui; --shots saves the idle panel at 1280×800)
+// The idle panel's SCREEN card (recording size, source picker, fallback warnings, keyboard), the capsule's
+// fallback and notice text, the review header, and the draw surface's mapping from screen to video pixels.
+// Runs the UI on its browser mock in headless Chrome.
+//   node scripts/check-panel.mjs [--shots dir] [ui-dir]   (default app/ui; --shots saves a screenshot per scenario)
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { runChecks } from "./headless.mjs";
@@ -74,44 +75,246 @@ await runChecks(positionals[0] ?? join(import.meta.dirname, "../app/ui"), async 
 	check(l.overlaps.length === 0 && l.outside.length === 0, `720p at 1280×800: the layout still fits${[...l.overlaps, ...l.outside].map((o) => ` [${o}]`).join("")}`);
 	if (opts.shots) await screenshot(join(opts.shots, "panel-resolution-720p.png"));
 
-	// Source discovery picker: displays, windows, refresh, resolution scaling, and Region disabled
-	await open("index.html?phase=idle", PANEL);
-	const regionDisabled = await evaluate(`(() => {
-		const card = ${screenCard};
-		const region = [...card.querySelectorAll('[role="tablist"] > *')].find((el) => el.textContent.trim() === "Region");
-		return region && region.tagName === "SPAN" && region.getAttribute("title") === "Not in this build";
+	// Source picker. Each check reads what the user sees, where focus is, or what reached set_settings.
+	const shot = (name) => (opts.shots ? screenshot(join(opts.shots, name)) : null);
+	const mock = (expr) => evaluate(`import("./mock.js").then((m) => ${expr})`);
+	const savedSources = () => mock(`m.calls.filter((c) => c.cmd === "set_settings").map((c) => c.args.settings.source)`);
+	const discoveries = () => mock(`m.calls.filter((c) => c.cmd === "list_sources").length`);
+	const settle = () => evaluate("new Promise((r) => setTimeout(() => r(true), 60))");
+	const click = (sel) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); el?.click(); return !!el; })()`);
+	const KEY = { Enter: ["Enter", 13, "\r"], Space: [" ", 32, " "], Escape: ["Escape", 27], Tab: ["Tab", 9], ArrowDown: ["ArrowDown", 40], ArrowUp: ["ArrowUp", 38], Home: ["Home", 36], End: ["End", 35] };
+	const press = async (name) => {
+		const [key, code, text] = KEY[name];
+		await send("Input.dispatchKeyEvent", { type: "keyDown", key, code: name === "Space" ? "Space" : name, windowsVirtualKeyCode: code, ...(text ? { text } : {}) });
+		await send("Input.dispatchKeyEvent", { type: "keyUp", key, code: name === "Space" ? "Space" : name, windowsVirtualKeyCode: code });
+		await settle();
+	};
+	const seen = () => evaluate(`(() => {
+		const c = ${screenCard};
+		const pop = document.querySelector(".source-pop");
+		const a = document.activeElement;
+		const visible = (el) => !!el && !el.closest("[hidden]") && el.getClientRects().length > 0;
+		const text = (el) => (visible(el) ? el.innerText.trim() : null);
+		return {
+			badge: c.querySelector(".lab .tag").textContent,
+			info: c.innerText,
+			pick: c.querySelector(".source-pick").innerText.trim().split("\\n")[0],
+			tab: c.querySelector('[data-source-kind][aria-selected="true"]')?.textContent.trim(),
+			summary: document.querySelector(".note-src").textContent,
+			open: visible(pop),
+			rows: pop ? [...pop.querySelectorAll("[data-pick-window], [data-pick-display]")].filter(visible).map((r) => r.dataset.pickWindow ?? r.dataset.pickDisplay) : [],
+			empty: text(pop?.querySelector(".source-empty")),
+			notes: visible(pop) && pop.innerText.includes("xprop") ? pop.innerText.split("\\n").find((t) => t.includes("xprop")) : null,
+			scroll: pop?.querySelector(".source-list")?.scrollTop ?? 0,
+			focus: a.dataset.pickWindow ?? a.dataset.pickDisplay ?? a.dataset.act ?? a.dataset.sourceKind ?? a.tagName,
+			focusSelected: a.getAttribute("aria-selected"),
+			focusInPop: !!pop?.contains(a),
+		};
 	})()`);
-	check(regionDisabled, "Region stays disabled in the Screen card");
+	const gone = (v, sentence) => v.info.includes(sentence);
+	const MAIN = "Built-in Retina Display";
 
-	await evaluate(`${screenCard}.querySelector('[data-act="toggle-source-picker"]').click(), true`);
-	const dispOpts = await evaluate(`[...document.querySelectorAll(".source-pop [data-pick-display]")].map((b) => ({ id: b.dataset.pickDisplay, text: b.textContent.trim() }))`);
-	check(dispOpts.length === 2 && dispOpts.some((d) => d.text.includes("Built-in Retina Display") && d.text.includes("Main")) && dispOpts.some((d) => d.text.includes("Studio Display")), `display picker lists all discovered monitors (${dispOpts.map((d) => d.id).join(", ")})`);
-	await evaluate(`document.querySelector('.source-pop [data-pick-display="2"]').click(), true`);
-	const afterDisp = await picker();
-	const dispName = await evaluate(`${screenCard}.querySelector(".name").textContent`);
-	check(dispName === "Studio Display", `picking Studio Display updates the Screen card name (${dispName})`);
-	check(afterDisp.dims === "1920×1080 · 30 fps", `1080p scales the 5120×2880 Studio Display to 1920×1080 (${afterDisp.dims})`);
-	const savedDisp = await evaluate(`import("./api.js").then((api) => api.invoke("get_setup")).then((s) => s.settings.source)`);
-	check(savedDisp?.kind === "display" && savedDisp?.id === "2", `display choice is persisted in settings (${JSON.stringify(savedDisp)})`);
+	// 1. A saved display or window that is gone says so, keeps its saved name, and says what records instead.
+	await open("index.html?phase=idle&sel=gonedisp", PANEL);
+	let v = await seen();
+	check(gone(v, `Display "Dell U2720Q" is no longer connected; recording ${MAIN} instead.`), `gone display: the card says it is gone and what records instead (${v.info.replace(/\n/g, " | ")})`);
+	check(v.badge === "will fall back" && !/main display/.test(v.info), `gone display: the badge reads "will fall back", not "main display" (${v.badge})`);
+	check(v.pick === "Dell U2720Q", `gone display: the picker keeps the saved name (${v.pick})`);
+	check(v.summary === `3 s countdown · ${MAIN} + mic`, `gone display: the summary names what will record (${v.summary})`);
+	let lay = await layout();
+	check(lay.overlaps.length === 0 && lay.outside.length === 0, `gone display at 1280×800: the warning fits the card${[...lay.overlaps, ...lay.outside].map((o) => ` [${o}]`).join("")}`);
+	await shot("fix1-gone-display.png");
+	await mock(`m.setSources({ displays: [{ id: "1", name: "${MAIN}", main: true, pixel_width: 2880, pixel_height: 1800 }, { id: "42", name: "Dell U2720Q", main: false, pixel_width: 2560, pixel_height: 1440 }] })`);
+	await evaluate(`window.dispatchEvent(new Event("focus")), true`);
+	await settle();
+	v = await seen();
+	check(!/no longer/.test(v.info) && v.badge === "display" && v.info.includes("Dell U2720Q"), `gone display: when it is plugged back in, the saved choice returns without a click (${v.badge}, ${v.pick})`);
+	check((await savedSources()).length === 0, "gone display: nothing was saved on the user's behalf");
 
-	await evaluate(`${screenCard}.querySelector('[data-source-kind="window"]').click(), true`);
-	if (opts.shots) await screenshot(join(opts.shots, "panel-window-picker.png"));
-	const winOpts = await evaluate(`[...document.querySelectorAll(".source-pop [data-pick-window]")].map((b) => ({ id: b.dataset.pickWindow, text: b.textContent.trim() }))`);
-	check(winOpts.length === 3 && winOpts.some((w) => w.text.includes("Safari") && w.text.includes("Checkout")) && winOpts.some((w) => w.text.includes("Terminal")), `window picker lists discovered windows with app names and titles (${winOpts.length})`);
-	await evaluate(`document.querySelector('.source-pop [data-pick-window="4201"]').click(), true`);
-	const afterWin = await picker();
-	const winName = await evaluate(`${screenCard}.querySelector(".name").textContent`);
-	check(winName === "Terminal — zsh — cargo test", `picking a window updates the Screen card name (${winName})`);
-	check(afterWin.dims === "960×640 · 30 fps", `a 960×640 window never upscales under 1080p (${afterWin.dims})`);
-	const savedWin = await evaluate(`import("./api.js").then((api) => api.invoke("get_setup")).then((s) => s.settings.source)`);
-	check(savedWin?.kind === "window" && savedWin?.id === "4201", `window choice is persisted in settings (${JSON.stringify(savedWin)})`);
-	const lw = await layout();
-	check(lw.overlaps.length === 0 && lw.outside.length === 0, `window mode at 1280×800: no idle blocks overlap${[...lw.overlaps, ...lw.outside].map((o) => ` [${o}]`).join("")}`);
-	if (opts.shots) await screenshot(join(opts.shots, "panel-window-selected.png"));
+	await open("index.html?phase=idle&sel=gonewin", PANEL);
+	v = await seen();
+	check(gone(v, `Window "Zoom Meeting" is no longer open; recording ${MAIN} instead.`) && v.badge === "will fall back", `gone window: the card says it is gone and what records instead (${v.info.replace(/\n/g, " | ")})`);
+	check(v.pick === "Zoom — Zoom Meeting" && v.tab === "Window", `gone window: the Window tab and the saved name stay (${v.tab}, ${v.pick})`);
+	await shot("fix1-gone-window.png");
+	await click('[data-source-kind="display"]');
+	await click('[data-pick-display="2"]');
+	v = await seen();
+	check(!/no longer/.test(v.info) && v.badge === "display", `gone window: picking a display clears the warning (${v.badge})`);
 
-	await evaluate(`${screenCard}.querySelector('[data-act="refresh-sources"]').click(), true`);
+	// 2. The saved source changes only when the user picks a row.
+	await open("index.html?phase=idle", PANEL);
+	await click('[data-source-kind="window"]');
+	v = await seen();
+	check(v.open && v.rows.join() === "4123,4188,4201", `clicking Window opens the window list (${v.rows})`);
+	check(v.tab === "Window" && v.pick === "Choose a window…", `while browsing, the tab and picker say a window is not chosen yet (${v.tab}, ${v.pick})`);
+	check((await savedSources()).length === 0, "clicking Window saves nothing");
+	await press("Escape");
+	v = await seen();
+	check(!v.open && v.tab === "Display" && v.pick === MAIN, `closing the list without a pick goes back to the saved display (${v.tab}, ${v.pick})`);
+	check((await savedSources()).length === 0, "closing the window list saves nothing");
+	await click('[data-source-kind="window"]');
+	await click('[data-pick-window="4201"]');
+	const picked = await savedSources();
+	check(picked.length === 1 && picked[0].kind === "window" && picked[0].id === "4201", `picking a row saves exactly that window (${JSON.stringify(picked)})`);
+	v = await seen();
+	check(v.info.includes("Terminal — zsh — cargo test") && v.info.includes("960×640 · 30 fps"), `the picked window shows in the card, never upscaled under 1080p (${v.info.replace(/\n/g, " | ")})`);
+	lay = await layout();
+	check(lay.overlaps.length === 0 && lay.outside.length === 0, `window mode at 1280×800: no idle blocks overlap${[...lay.overlaps, ...lay.outside].map((o) => ` [${o}]`).join("")}`);
+	await shot("panel-window-selected.png");
+
+	await open("index.html?phase=idle&src=zero", PANEL);
+	await click('[data-source-kind="window"]');
+	v = await seen();
+	check(v.open && v.rows.length === 0 && /No open application windows/.test(v.empty ?? ""), `no windows: the list says so (${v.empty})`);
+	await shot("fix2-no-windows.png");
+	await evaluate("document.querySelector('.idle .head').click(), true");
+	await click('[data-setting="resolution"][data-value="720p"]');
+	const zeroSaved = await savedSources();
+	check(zeroSaved.every((src) => src.kind === "display") && zeroSaved.every((src) => src.kind !== "window" || src.id), `no windows: the next settings click keeps the saved display, never an empty window id (${JSON.stringify(zeroSaved)})`);
+	v = await seen();
+	check(v.summary === `3 s countdown · ${MAIN} + mic` && v.tab === "Display", `no windows: the summary still names the display (${v.summary})`);
+
+	// 3. Discovery reruns on a tab switch and on focus, in the idle phase only, and updates the open list in place.
+	await open("index.html?phase=idle&src=many", PANEL);
+	await click('[data-source-kind="window"]');
+	await evaluate(`(() => { const list = document.querySelector(".source-list"); list.scrollTop = 400; document.querySelector('[data-pick-window="5012"]').focus(); document.querySelector(".idle").dataset.kept = "yes"; return true; })()`);
+	const before = (await seen()).scroll;
+	await mock(`m.invoke("list_sources").then((s) => m.setSources({ windows: [...s.windows, { id: "6000", app: "Figma", title: "New file", pixel_width: 1600, pixel_height: 1000 }] }))`);
+	await evaluate(`window.dispatchEvent(new Event("focus")), true`);
+	await settle();
+	v = await seen();
+	check(v.rows.length === 31 && v.rows.includes("6000"), `focus refresh: a window opened meanwhile appears in the open list (${v.rows.length} rows)`);
+	check(v.open && v.scroll === before && before > 0, `focus refresh: the list stays open at the same scroll (${before} → ${v.scroll})`);
+	check(v.focus === "5012", `focus refresh: focus stays on the same row (${v.focus})`);
+	check(await evaluate(`document.querySelector(".idle").dataset.kept === "yes"`), "focus refresh: the idle view is updated in place, not rebuilt");
+	await shot("fix3-refreshed-list.png");
+	await mock(`m.invoke("list_sources").then((s) => m.setSources({ windows: [...s.windows, { id: "6001", app: "Notes", title: "Shopping", pixel_width: 1200, pixel_height: 900 }] }))`);
+	await press("Escape");
+	await click('[data-source-kind="display"]');
+	await click('[data-source-kind="window"]');
+	await settle();
+	v = await seen();
+	check(v.rows.includes("6001"), `switching to Window rediscovers windows (${v.rows.length} rows)`);
+	await press("Escape");
+	await click('[data-act="start"]');
+	await settle();
+	const runs = await discoveries();
+	await evaluate(`window.dispatchEvent(new Event("focus")), true`);
+	await settle();
+	check(await discoveries() === runs && (await evaluate(`document.body.innerText.includes("Starting")`)), "focus during the countdown does not rediscover sources");
+
+	// 4. The list opens directly under its button and inside the window, at both widths.
+	for (const [w, h] of [[1280, 800], [960, 640]]) {
+		await viewport(w, h);
+		for (const kind of ["display", "window"]) {
+			await open("index.html?phase=idle", PANEL);
+			await click(kind === "display" ? '.source-pick' : '[data-source-kind="window"]');
+			const r = await evaluate(`(() => {
+				const b = document.querySelector(".source-pick").getBoundingClientRect(), p = document.querySelector(".source-pop").getBoundingClientRect();
+				return { gap: Math.round(p.top - b.bottom), dx: Math.round(p.left - b.left), inside: p.top >= 0 && p.left >= 0 && p.bottom <= innerHeight && p.right <= innerWidth, p: [p.left, p.top, p.right, p.bottom].map(Math.round) };
+			})()`);
+			check(r.gap >= 0 && r.gap <= 8 && r.dx === 0, `${kind} list at ${w}×${h}: opens directly under its button (gap ${r.gap}px, offset ${r.dx}px)`);
+			check(r.inside, `${kind} list at ${w}×${h}: stays inside the window (${r.p})`);
+			await shot(`fix4-${kind}-list-${w}x${h}.png`);
+		}
+	}
+	await viewport(1280, 800);
+
+	// 5. The keyboard reaches every row and never strands focus.
+	await open("index.html?phase=idle", PANEL);
+	await evaluate(`document.querySelector(".source-pick").focus(), true`);
+	await press("Enter");
+	v = await seen();
+	check(v.open && v.focus === "1" && v.focusSelected === "true", `Enter opens the list on the selected row (${v.focus})`);
+	const roles = await evaluate(`[...document.querySelectorAll('.source-list')].every((l) => l.getAttribute("role") === "listbox" && [...l.children].every((c) => c.getAttribute("role") === "option" && c.hasAttribute("aria-selected")))`);
+	check(roles, "every row in the listbox is an option with aria-selected");
+	const walk = [];
+	for (const k of ["ArrowDown", "ArrowDown", "Home", "End", "ArrowUp"]) { await press(k); walk.push((await seen()).focus); }
+	check(walk.join() === "2,2,1,2,1", `Down, Down, Home, End, Up move through the rows (${walk})`);
+	await press("Escape");
+	v = await seen();
+	check(!v.open && v.focus === "toggle-source-picker", `Escape closes the list and returns focus to the picker button (${v.focus})`);
+	await press("Enter");
+	await press("ArrowDown");
+	await press("Space");
+	v = await seen();
+	const kb = await savedSources();
+	check(!v.open && v.focus === "toggle-source-picker" && kb.at(-1)?.id === "2", `Space picks the focused row, saves it and returns focus to the picker button (${JSON.stringify(kb.at(-1))}, ${v.focus})`);
+	await press("Enter");
+	await press("Tab");
+	v = await seen();
+	check(!v.open && !v.focusInPop && v.focus !== "BODY", `Tab leaves the list, closes it and lands on the next control (${v.focus})`);
+	await evaluate(`document.querySelector('[data-source-kind="window"]').focus(), true`);
+	await press("Space");
+	v = await seen();
+	check(v.open && v.focus === "4123", `Space on the Window tab opens the window list on its first row (${v.focus})`);
+	await shot("fix5-keyboard-focus.png");
+
+	// 6. Discovery notes show in the list, and with no windows they explain why.
+	await open("index.html?phase=idle&src=zero&notes", PANEL);
+	await click('[data-source-kind="window"]');
+	v = await seen();
+	check(v.notes === "Windows cannot be listed because xprop is not installed." && v.empty !== null, `discovery notes show under the empty list (${v.notes})`);
+	await shot("fix6-notes.png");
+
+	// Window titles come from other apps: they render as text.
+	await open("index.html?phase=idle&src=long", PANEL);
+	await click('[data-source-kind="window"]');
+	check(await evaluate(`!window.pwned && !document.querySelector(".source-pop img") && document.querySelector('[data-pick-window="7004"]').innerText.includes("<img")`), "a window title with markup shows as text");
+
+	// 9. Region looks unavailable at rest and does nothing.
+	await open("index.html?phase=idle", PANEL);
+	const region = await evaluate(`(() => {
+		const tabs = [...${screenCard}.querySelectorAll('[role="tablist"] > *')];
+		const region = tabs.find((el) => el.innerText.includes("Region")), win = tabs.find((el) => el.innerText.includes("Window"));
+		const lum = (el) => { const [r, g, b] = getComputedStyle(el).color.match(/[\\d.]+/g).map(Number); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+		region.click();
+		return { text: region.innerText.replace(/\\s+/g, " ").trim(), lighter: lum(region) - lum(win), disabled: region.getAttribute("aria-disabled"), opened: !!document.querySelector(".source-pop:not([hidden])") };
+	})()`);
+	check(/n\/a/.test(region.text) && region.lighter > 65 && region.disabled === "true", `Region reads "${region.text}", is visibly fainter than Window (+${Math.round(region.lighter)}) and is marked disabled`);
+	check(!region.opened && (await savedSources()).length === 0, "clicking Region opens nothing and saves nothing");
+
+	// 7. The capsule says in words when it fell back, and shows notices.
+	await viewport(760, 64);
+	const capsule = () => evaluate(`(() => {
+		const a = document.querySelector("#cap .alert"), c = document.getElementById("cap").getBoundingClientRect();
+		if (!a) return null;
+		const r = a.getBoundingClientRect();
+		return { text: a.innerText, whole: a.scrollWidth <= a.clientWidth, inside: r.top >= c.top && r.bottom <= c.bottom && r.left >= c.left && r.right <= c.right, img: !!document.querySelector("#cap img:not(.logo)") };
+	})()`);
+	const CAP = `!!document.querySelector("#controls > *")`;
+	for (const [q, want, name] of [
+		["phase=countdown&sel=gonedisp", `Display "Dell U2720Q" is no longer connected; recording ${MAIN} instead.`, "countdown"],
+		["phase=recording&sel=gonedisp", `Display "Dell U2720Q" is no longer connected; recording ${MAIN} instead.`, "recording"],
+		["phase=recording&mode=meeting&nocall&sel=gonewin", `Window "Zoom Meeting" is no longer open; recording ${MAIN} instead.`, "meeting"],
+		[`phase=recording&notice=${encodeURIComponent("<img src=x onerror=window.pwned=1>Could not open draw: no overlay window")}`, "<img src=x onerror=window.pwned=1>Could not open draw: no overlay window", "notice"],
+	]) {
+		await open(`capsule.html?${q}`, CAP);
+		const c = await capsule();
+		check(c?.text === want && c.whole && c.inside && !c.img, `capsule ${name}: shows "${c?.text}" in full inside 760×64`);
+		await shot(`fix7-capsule-${name}.png`);
+	}
+	await open("capsule.html?phase=recording", CAP);
+	check((await capsule()) === null, "capsule: nothing extra shows when the source is found and there is no notice");
+
+	// 8. A long source name in the review header ends in an ellipsis inside the page.
+	for (const [w, h] of [[1280, 800], [960, 640]]) {
+		await viewport(w, h);
+		await open("index.html?phase=review&longsrc", `!!document.querySelector(".meta .tag")`);
+		const t = await evaluate(`(() => {
+			const tag = [...document.querySelectorAll(".meta .tag")].find((el) => el.innerText.startsWith("Google Chrome")), m = document.querySelector("main");
+			return { right: Math.round(tag.getBoundingClientRect().right), edge: Math.round(m.getBoundingClientRect().right), sideways: m.scrollWidth > m.clientWidth, title: tag.title };
+		})()`);
+		check(t.right <= t.edge && !t.sideways, `review at ${w}×${h}: the source tag ends at x=${t.right}, inside the page (${t.edge}), with no sideways scroll`);
+		check(t.title.startsWith("Google Chrome — Pull request #4821") && t.title.endsWith("GitHub"), "review: hovering the tag shows the full source name");
+		await shot(`fix8-review-${w}x${h}.png`);
+	}
+	await viewport(1280, 800);
+
+	await open("index.html?phase=idle", PANEL);
+	await click('[data-act="refresh-sources"]');
 	await waitFor(`document.querySelector(".toast")?.textContent.includes("Sources refreshed")`, "refresh sources toast");
-	check(true, "refresh action reloads discovered sources and confirms with a toast");
+	check(true, "the refresh button reloads discovered sources and confirms with a toast");
 
 	await viewport(960, 640);
 	for (const mode of ["walkthrough", "meeting"]) {

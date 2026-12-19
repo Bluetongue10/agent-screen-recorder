@@ -31,7 +31,8 @@ function render() {
 	const meeting = state.mode === "meeting";
 	const time = `<span class="time" id="time">${fmtTime(elapsed())}</span>`;
 	const nocall = state.system_audio && state.no_call_audio ? `<span class="nocall"><span class="i i-speaker"></span>No call audio</span>` : "";
-	const fallback = state.source_fallback ? `<span class="fallback-pill" title="${esc(state.source_fallback)}">Main display</span>` : "";
+	const said = state.notice || state.source_fallback;
+	const alert = said && state.phase !== "idle" && state.phase !== "processing" ? `<span class="alert" role="status" title="${esc(said)}">${esc(said)}</span>` : "";
 	cap.className = "capsule dark";
 	switch (state.phase) {
 		case "countdown": {
@@ -52,7 +53,7 @@ function render() {
 		case "drawing": {
 			const drawing = state.phase === "drawing";
 			const mode = drawing ? "DRAWING" : meeting ? "MEETING" : "WALKTHROUGH";
-			controls.innerHTML = `<span class="i i-rec recdot"></span>${time}<span class="mode">${mode}</span><span class="vr"></span>${levels()}${fallback}${nocall}<span class="grow"></span><span class="vr"></span>`
+			controls.innerHTML = `<span class="i i-rec recdot"></span>${time}<span class="mode">${mode}</span><span class="vr"></span>${levels()}${nocall}<span class="grow"></span><span class="vr"></span>`
 				+ `<span class="btns">${btn("toggle_draw", "pen", drawing ? "on" : "", "Draw")}${btn("mark", "flag", "", "Mark this moment")}`
 				+ btn("toggle_overlay", "captions", state.overlay_visible ? "on" : "", "Transcript overlay")
 				+ `${btn("toggle_pause", "pause", "", "Pause")}${btn("stop_recording", "stop", "stop", "Stop and save")}</span>`;
@@ -61,6 +62,8 @@ function render() {
 		default:
 			controls.innerHTML = `<span class="i i-rec" style="color:#6B7078"></span><span class="msg"><em>${state.phase === "processing" ? "processing the last recording" : "not recording"}</em></span>`;
 	}
+	controls.insertAdjacentHTML("beforeend", alert);
+	cap.classList.toggle("has-alert", !!alert);
 	for (const el of cap.querySelectorAll("*")) if (!el.closest("button")) el.setAttribute("data-tauri-drag-region", "");
 }
 
@@ -70,7 +73,9 @@ function apply(next) {
 	state = next;
 	const running = state.phase === "recording" || state.phase === "drawing";
 	clock = { base: state.elapsed_ms || 0, at: performance.now(), running };
-	if (running && previous?.phase === state.phase && previous.overlay_visible === state.overlay_visible && previous.no_call_audio === state.no_call_audio) {
+	const same = previous?.phase === state.phase && previous.overlay_visible === state.overlay_visible && previous.no_call_audio === state.no_call_audio
+		&& previous.notice === state.notice && previous.source_fallback === state.source_fallback;
+	if (running && same) {
 		const meters = cap.querySelectorAll(".meter");
 		meters[0].innerHTML = meter(state.levels.mic, state.system_audio ? 6 : 8);
 		if (meters[1]) meters[1].innerHTML = meter(state.levels.system, 6);
