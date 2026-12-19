@@ -1,10 +1,11 @@
 use crate::actions::{self, core, dispatch, emit_state};
 use crate::state::{AppState, Settings};
 use showtell_core::{align, attach, bundle, import, Annotation, Import, SourceKind};
-use showtell_media::capture::{CaptureConfig, Resolution};
+use showtell_media::capture::{CaptureConfig, Probe, Resolution};
 use showtell_media::pipeline::library_dir;
 use showtell_media::recorder::Input;
 use showtell_media::sources::{self, DiscoveredSources};
+
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -25,18 +26,23 @@ fn repo_path(p: &str) -> PathBuf {
     std::env::var_os("SHOWTELL_REPO").map(|r| PathBuf::from(r).join(p)).unwrap_or(path)
 }
 
+/// `{ displays, windows, notes }` for the panel's source picker.
+fn sources_json(found: Result<&DiscoveredSources, &anyhow::Error>) -> Value {
+    match found {
+        Ok(f) => json!({ "displays": f.displays, "windows": f.windows, "notes": f.notes }),
+        Err(err) => json!({ "displays": [], "windows": [], "notes": [format!("Sources cannot be listed: {err:#}")] }),
+    }
+}
+
 #[tauri::command]
 pub fn get_state(app: AppHandle) -> AppState {
     core(&app).lock().unwrap().snapshot()
 }
 
-#[tauri::command]
+/// Discovery spawns processes, so these run off the main thread.
+#[tauri::command(async)]
 pub fn list_sources() -> Value {
-    let found = sources::discover().unwrap_or_default();
-    json!({
-        "displays": found.displays,
-        "windows": found.windows,
-    })
+    sources_json(sources::discover().as_ref())
 }
 
 fn resolutions_for(sw: u32, sh: u32) -> Vec<Value> {
@@ -49,13 +55,13 @@ fn resolutions_for(sw: u32, sh: u32) -> Vec<Value> {
         .collect()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_setup(app: AppHandle) -> Value {
     let settings = core(&app).lock().unwrap().settings.clone();
-    let discovered: DiscoveredSources = sources::discover().unwrap_or_default();
+    let probe = Probe::take();
     let env_display = std::env::var("SHOWTELL_DISPLAY").ok();
-    let resolved = sources::resolve_source(&discovered, &settings.source, env_display.as_deref()).ok();
-    let cfg = CaptureConfig::from_selection(&settings.source, true, settings.resolution, false).ok().map(|(c, _)| c);
+    let resolved = probe.as_ref().ok().and_then(|p| sources::resolve_source(&p.sources, &settings.source, env_display.as_deref()).ok());
+    let cfg = probe.as_ref().ok().and_then(|p| CaptureConfig::from_probe(p, &settings.source, true, settings.resolution, false).ok()).map(|(c, _)| c);
     let (kind, id, name, w, h, (sw, sh), fallback) = match &resolved {
         Some(res) => {
             let (pw, ph) = res.target.pixel_size();
@@ -82,15 +88,12 @@ pub fn get_setup(app: AppHandle) -> Value {
             "source": { "width": sw, "height": sh },
             "resolutions": resolutions,
         },
-        "sources": {
-            "displays": discovered.displays,
-            "windows": discovered.windows,
-        },
+        "sources": sources_json(probe.as_ref().map(|p| &p.sources)),
         "source_fallback": fallback,
         "mic": { "device": cfg.as_ref().map(|c| c.mic_label.clone()).unwrap_or_default() },
         "system": { "device": cfg.as_ref().and_then(|c| c.system.clone()).unwrap_or_default() },
         "transcriber": { "engine": showtell_media::transcribe::ENGINE, "model": showtell_media::transcribe::MODEL_ID, "backend": if cfg!(target_os = "macos") { "metal" } else { "cpu" } },
-        "permissions": permissions(),
+        "permissions": permissions(&probe),
         "library_dir": library_dir(),
         "free_gb": free_gb,
         "settings": settings,
@@ -197,22 +200,26 @@ pub fn draw_clear(app: AppHandle) -> R<()> {
     actions::draw_clear(&app).map_err(e)
 }
 
-/// What the panel's first-run card needs on macOS. `null` elsewhere.
-fn permissions() -> Value {
-    if !cfg!(target_os = "macos") {
-        return Value::Null;
-    }
+/// What the panel's first-run card needs on macOS, from the helper run that
+/// also listed the sources. `null` elsewhere.
+#[cfg(target_os = "macos")]
+fn permissions(probe: &anyhow::Result<Probe>) -> Value {
     let ffmpeg = Command::new("ffmpeg").arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
-    match showtell_media::capture::sck::info() {
-        Ok(i) => json!({ "screen": i.screen, "mic": i.mic, "ffmpeg": ffmpeg }),
-        Err(e) => json!({ "screen": false, "mic": "unknown", "ffmpeg": ffmpeg, "error": e.to_string() }),
+    match probe {
+        Ok(p) => json!({ "screen": p.info.screen, "mic": p.info.mic, "ffmpeg": ffmpeg }),
+        Err(err) => json!({ "screen": false, "mic": "unknown", "ffmpeg": ffmpeg, "error": err.to_string() }),
     }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn permissions(_: &anyhow::Result<Probe>) -> Value {
+    Value::Null
 }
 
 #[tauri::command]
 pub fn request_permissions() -> R<Value> {
     showtell_media::capture::sck::request().map_err(e)?;
-    Ok(permissions())
+    Ok(permissions(&Probe::take()))
 }
 
 #[tauri::command]

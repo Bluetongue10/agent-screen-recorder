@@ -76,6 +76,8 @@ pub struct AppState {
     pub overlay_visible: bool,
     pub source_name: Option<String>,
     pub source_fallback: Option<String>,
+    /// A short sentence about an action that failed while the recording went on.
+    pub notice: Option<String>,
     pub processing: Option<Progress>,
     pub review_path: Option<String>,
     pub error: Option<ErrorInfo>,
@@ -96,6 +98,9 @@ pub struct Recording {
     pub live_src: Arc<Mutex<LiveSource>>,
     pub last_call_sound_us: u64,
     pub freeze_count: u32,
+    /// Logical `[x, y, width, height]` of the monitor holding the recorded source,
+    /// where the capsule and transcript go.
+    pub monitor: [i32; 4],
 }
 
 impl Recording {
@@ -115,6 +120,7 @@ pub struct Core {
     pub overlay_visible: bool,
     pub active_source_name: Option<String>,
     pub source_fallback: Option<String>,
+    pub notice: Option<String>,
     pub processing: Option<Progress>,
     pub review_path: Option<PathBuf>,
     pub error: Option<ErrorInfo>,
@@ -134,6 +140,7 @@ impl Core {
             overlay_visible: true,
             active_source_name: None,
             source_fallback: None,
+            notice: None,
             processing: None,
             review_path: None,
             error: None,
@@ -155,6 +162,7 @@ impl Core {
             overlay_visible: self.overlay_visible,
             source_name: self.rec.as_ref().map(|r| r.session.cfg.source_name()).or_else(|| self.active_source_name.clone()),
             source_fallback: self.source_fallback.clone(),
+            notice: self.notice.clone(),
             processing: self.processing.clone(),
             review_path: self.review_path.as_ref().map(|p| p.to_string_lossy().into_owned()),
             error: self.error.clone(),

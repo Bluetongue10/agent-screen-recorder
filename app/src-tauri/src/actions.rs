@@ -1,13 +1,13 @@
 use crate::state::*;
 use showtell_core::{Mode, SourceKind};
-use showtell_media::capture::{self, tail_raw, wall_us, Backend, Capture, CaptureConfig, FfmpegCapture, SegmentFiles};
+use showtell_media::capture::{self, tail_raw, wall_us, Backend, Capture, CaptureConfig, FfmpegCapture, Probe, SegmentFiles};
 use showtell_media::ffmpeg::rms_db;
 use showtell_media::importer::{new_id, now_stamps};
 use showtell_media::live::{self, LiveSource};
 use showtell_media::pipeline::{self, library_dir};
 use showtell_media::recorder::{is_capturing, next, Input, Phase};
 use showtell_media::session::{RecordingSession, WallAnnotation};
-use showtell_media::sources::{self, ResolvedTarget, SourceSelection};
+use showtell_media::sources::{self, DiscoveredSources};
 use showtell_media::transcribe::Engine;
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
@@ -57,30 +57,18 @@ pub fn show_panel(app: &AppHandle) {
     }
 }
 
-/// Logical `[x, y, width, height]` of the monitor hosting `selection` (or the main monitor).
-fn host_monitor_bounds(selection: &SourceSelection) -> [i32; 4] {
-    if let Ok(discovered) = sources::discover() {
-        let env_display = std::env::var("SHOWTELL_DISPLAY").ok();
-        if let Ok(res) = sources::resolve_source(&discovered, selection, env_display.as_deref()) {
-            match res.target {
-                ResolvedTarget::Display(d) => return [d.x, d.y, d.width as i32, d.height as i32],
-                ResolvedTarget::Window(w) => {
-                    let cx = w.x + w.width as i32 / 2;
-                    let cy = w.y + w.height as i32 / 2;
-                    if let Some(d) = discovered
-                        .displays
-                        .iter()
-                        .find(|d| cx >= d.x && cx < d.x + d.width as i32 && cy >= d.y && cy < d.y + d.height as i32)
-                        .or_else(|| discovered.main_display())
-                    {
-                        return [d.x, d.y, d.width as i32, d.height as i32];
-                    }
-                }
-            }
-        }
-    }
-    let (sw, sh) = capture::screen_points();
-    [0, 0, sw as i32, sh as i32]
+/// Logical `[x, y, width, height]` of the monitor under the middle of `bounds`,
+/// else the main monitor, else `bounds` itself.
+fn host_monitor(found: &DiscoveredSources, bounds: [i32; 4]) -> [i32; 4] {
+    let [x, y, w, h] = bounds;
+    let (cx, cy) = (x + w / 2, y + h / 2);
+    found
+        .displays
+        .iter()
+        .find(|d| cx >= d.x && cx < d.x + d.width as i32 && cy >= d.y && cy < d.y + d.height as i32)
+        .or_else(|| found.main_display())
+        .map(|d| [d.x, d.y, d.width as i32, d.height as i32])
+        .unwrap_or(bounds)
 }
 
 #[cfg(target_os = "macos")]
@@ -165,6 +153,8 @@ pub fn dispatch(app: &AppHandle, input: Input) -> bool {
         (Phase::Countdown, Phase::Recording) => begin_recording(app, &mut c),
         (Phase::Countdown, Phase::Idle) => {
             c.countdown_gen += 1;
+            c.active_source_name = None;
+            c.source_fallback = None;
             close(app, "capsule");
             show_panel(app);
             Ok(())
@@ -196,11 +186,29 @@ pub fn dispatch(app: &AppHandle, input: Input) -> bool {
         }
         _ => Ok(()),
     };
+    // A failed Draw or Resume leaves the recording as it was and says so.
+    let keeps_recording = matches!((from, to), (Phase::Recording, Phase::Drawing) | (Phase::Paused, Phase::Recording));
     match res {
-        Ok(()) => c.phase = to,
+        Ok(()) => {
+            c.phase = to;
+            c.notice = None;
+        }
+        Err(e) if keeps_recording => {
+            eprintln!("showtell: {from:?} to {to:?} failed: {e:#}");
+            let notice = if to == Phase::Drawing {
+                "Drawing could not start, so the recording goes on without it."
+            } else {
+                "The recording could not resume and is still paused. Try again, or stop to keep what you have."
+            };
+            c.notice = Some(notice.into());
+            close(app, "draw");
+            toast(app, notice, &format!("{e:#}"));
+        }
         Err(e) => {
             c.error = Some(ErrorInfo { step: if from == Phase::Countdown { "screen capture".into() } else { format!("{from:?} to {to:?}") }, message: format!("{e:#}") });
             c.phase = Phase::Error;
+            c.active_source_name = None;
+            c.source_fallback = None;
             if let Some(mut r) = c.rec.take() {
                 let _ = r.capture.stop_segment();
             }
@@ -223,13 +231,21 @@ fn start_countdown(app: &AppHandle, c: &mut Core) -> Result<()> {
     c.review_path = None;
     c.error = None;
     c.processing = None;
-    c.source_fallback = None;
-    let mon = host_monitor_bounds(&c.settings.source);
-    if let Ok(discovered) = sources::discover() {
-        let env_display = std::env::var("SHOWTELL_DISPLAY").ok();
-        if let Ok(res) = sources::resolve_source(&discovered, &c.settings.source, env_display.as_deref()) {
-            c.active_source_name = Some(res.target.name());
+    // The fallback is for this recording only, so settings keep the saved choice.
+    let env_display = std::env::var("SHOWTELL_DISPLAY").ok();
+    let found = sources::discover();
+    let resolved = found.as_ref().ok().and_then(|f| sources::resolve_source(f, &c.settings.source, env_display.as_deref()).ok());
+    let mon = match (&found, &resolved) {
+        (Ok(f), Some(r)) => host_monitor(f, r.target.logical_bounds()),
+        _ => {
+            let (sw, sh) = capture::screen_points();
+            [0, 0, sw as i32, sh as i32]
         }
+    };
+    c.active_source_name = resolved.as_ref().map(|r| r.target.name());
+    c.source_fallback = resolved.and_then(|r| r.fallback_reason);
+    if let Some(reason) = &c.source_fallback {
+        toast(app, "Recording the main display", reason);
     }
     ensure_capsule(app, mon);
     if let Some(w) = win(app, "panel") {
@@ -262,17 +278,15 @@ fn begin_recording(app: &AppHandle, c: &mut Core) -> Result<()> {
         cap.show()?;
     }
     let meeting = c.settings.mode == Mode::Meeting;
-    let (cfg, fallback) = CaptureConfig::from_selection(&c.settings.source, c.settings.system_audio, c.settings.resolution, false)?;
-    if let Some(reason) = &fallback {
-        c.source_fallback = Some(reason.clone());
-        c.settings.source = SourceSelection::main_display();
-        c.settings.save();
-        toast(app, "Fell back to main display", reason);
-    } else {
-        c.source_fallback = None;
+    let probe = Probe::take()?;
+    let (cfg, fallback) = CaptureConfig::from_probe(&probe, &c.settings.source, c.settings.system_audio, c.settings.resolution, false)?;
+    // The source can go away during the countdown.
+    if let Some(reason) = fallback.as_ref().filter(|r| c.source_fallback.as_ref() != Some(*r)) {
+        toast(app, "Recording the main display", reason);
     }
+    c.source_fallback = fallback;
     c.active_source_name = Some(cfg.source_name());
-    let mon = host_monitor_bounds(&c.settings.source);
+    let mon = host_monitor(&probe.sources, cfg.logical_bounds());
     let id = new_id();
     let (created_at, stamp) = now_stamps();
     let work_dir = library_dir().join(".work").join(&id);
@@ -301,6 +315,7 @@ fn begin_recording(app: &AppHandle, c: &mut Core) -> Result<()> {
         live_src: Arc::new(Mutex::new(LiveSource::default())),
         last_call_sound_us: wall_us(),
         freeze_count: 0,
+        monitor: mon,
     };
     start_segment(&mut rec)?;
     c.overlay_visible = c.settings.live;
@@ -393,7 +408,9 @@ fn resume(c: &mut Core) -> Result<()> {
 fn open_draw(app: &AppHandle, c: &mut Core) -> Result<()> {
     let rec = c.rec.as_mut().context("no recording")?;
     let d = rec.session.cfg.clone();
-    let [bx, by, bw, bh] = if d.source_kind == SourceKind::Window {
+    // ScreenCaptureKit follows a moved window. X11 records the area the window
+    // had when recording started, so the surface goes there.
+    let [bx, by, bw, bh] = if d.backend == Backend::ScreenCaptureKit && d.source_kind == SourceKind::Window {
         d.source_id.as_deref().and_then(sources::window_bounds).unwrap_or_else(|| d.logical_bounds())
     } else {
         d.logical_bounds()
@@ -407,27 +424,11 @@ fn open_draw(app: &AppHandle, c: &mut Core) -> Result<()> {
             rec.freeze_count += 1;
             let shot = rec.session.work_dir.join(format!("freeze-{:02}.png", rec.freeze_count));
             let shot_str = shot.to_string_lossy().into_owned();
-            let size_str = format!("{sw}x{sh}");
-            if d.source_kind == SourceKind::Window {
-                if let Some(wid) = d.source_id.as_deref() {
-                    showtell_media::ffmpeg::run(&[
-                        "-f", "x11grab", "-window_id", wid, "-video_size", &size_str, "-i", &d.display,
-                        "-frames:v", "1", "-update", "1", &shot_str,
-                    ])?;
-                } else {
-                    let inp = format!("{}+{},{}", d.display, bx.max(0), by.max(0));
-                    showtell_media::ffmpeg::run(&[
-                        "-f", "x11grab", "-video_size", &size_str, "-i", &inp,
-                        "-frames:v", "1", "-update", "1", &shot_str,
-                    ])?;
-                }
-            } else {
-                let inp = format!("{}+{},{}", d.display, bx.max(0), by.max(0));
-                showtell_media::ffmpeg::run(&[
-                    "-f", "x11grab", "-video_size", &size_str, "-i", &inp,
-                    "-frames:v", "1", "-update", "1", &shot_str,
-                ])?;
-            }
+            let inp = format!("{}+{},{}", d.display, bx.max(0), by.max(0));
+            showtell_media::ffmpeg::run(&[
+                "-f", "x11grab", "-video_size", &format!("{sw}x{sh}"), "-i", &inp,
+                "-frames:v", "1", "-update", "1", &shot_str,
+            ])?;
             let url = format!("{url}&shot={}", urlenc(&shot_str));
             let full_x_screen = d.source_kind == SourceKind::Display
                 && bx == 0
@@ -565,9 +566,9 @@ pub fn toggle_overlay(app: &AppHandle) {
     if let Some(rec) = c.rec.as_mut() {
         if rec.live.is_none() { start_live(app, rec); }
     }
+    let Some(mon) = c.rec.as_ref().map(|r| r.monitor) else { return };
     c.overlay_visible = !c.overlay_visible;
     let layout = c.settings.overlay_layout.clone();
-    let mon = host_monitor_bounds(&c.settings.source);
     let visible = c.overlay_visible;
     drop(c);
     if visible {

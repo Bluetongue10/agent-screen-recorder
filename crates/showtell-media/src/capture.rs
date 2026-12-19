@@ -3,7 +3,7 @@
 //! the `showtell-sck` helper feeds ScreenCaptureKit video, system audio and the
 //! microphone to ffmpeg through FIFOs. Both write the same segment files.
 
-use crate::sources::{self, ResolvedTarget, SourceSelection};
+use crate::sources::{self, DiscoveredSources, ResolvedTarget, SourceSelection};
 use showtell_core::{Overlay, Source, SourceKind};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -126,37 +126,32 @@ impl CaptureConfig {
         }
     }
 
-    pub fn from_env(system_audio: bool, resolution: Resolution) -> Result<Self> {
-        let (cfg, _) = Self::from_selection(&SourceSelection::main_display(), system_audio, resolution, false)?;
-        Ok(cfg)
-    }
-
-    /// Resolve `selection` against live discovered sources and build a `CaptureConfig`.
+    /// Resolve `selection` against the sources `probe` found and build a `CaptureConfig`.
     /// When `strict` is false, a missing saved monitor or window falls back to the main
     /// display and returns a human-readable fallback notice.
-    pub fn from_selection(
+    pub fn from_probe(
+        probe: &Probe,
         selection: &SourceSelection,
         system_audio: bool,
         resolution: Resolution,
         strict: bool,
     ) -> Result<(Self, Option<String>)> {
         #[cfg(target_os = "macos")]
+        anyhow::ensure!(probe.info.screen, "{}", sck::SCREEN_PERMISSION);
+        let (target, fallback) = if strict {
+            (sources::resolve_strict(&probe.sources, selection)?, None)
+        } else {
+            let env_display = std::env::var("SHOWTELL_DISPLAY").ok();
+            let res = sources::resolve_source(&probe.sources, selection, env_display.as_deref())?;
+            (res.target, res.fallback_reason)
+        };
+        let fake_mic = fake_mic_from_env()?;
+        #[cfg(target_os = "macos")]
         {
-            let fake_mic = fake_mic_from_env()?;
-            let info = sck::info()?;
-            anyhow::ensure!(info.screen, "{}", sck::SCREEN_PERMISSION);
-            let discovered = sources::sources_from_sck_info(&info, Some(std::process::id()));
-            let (target, fallback) = if strict {
-                (sources::resolve_strict(&discovered, selection)?, None)
-            } else {
-                let env_display = std::env::var("SHOWTELL_DISPLAY").ok();
-                let res = sources::resolve_source(&discovered, selection, env_display.as_deref())?;
-                (res.target, res.fallback_reason)
-            };
             let mic_label = match &fake_mic {
                 Some(p) => fake_mic_label(p),
-                None if info.mic_name.is_empty() => "default microphone".into(),
-                None => info.mic_name.clone(),
+                None if probe.info.mic_name.is_empty() => "default microphone".into(),
+                None => probe.info.mic_name.clone(),
             };
             let cfg = Self::build_for_target(
                 Backend::ScreenCaptureKit,
@@ -172,16 +167,6 @@ impl CaptureConfig {
         }
         #[cfg(not(target_os = "macos"))]
         {
-            let x_display = std::env::var("DISPLAY").unwrap_or_else(|_| ":0".into());
-            let discovered = sources::discover_x11(&x_display, Some(std::process::id()));
-            let (target, fallback) = if strict {
-                (sources::resolve_strict(&discovered, selection)?, None)
-            } else {
-                let env_display = std::env::var("SHOWTELL_DISPLAY").ok();
-                let res = sources::resolve_source(&discovered, selection, env_display.as_deref())?;
-                (res.target, res.fallback_reason)
-            };
-            let fake_mic = fake_mic_from_env()?;
             let (mic, mic_label) = match &fake_mic {
                 Some(p) => (String::new(), fake_mic_label(p)),
                 None => {
@@ -190,7 +175,7 @@ impl CaptureConfig {
                 }
             };
             let system = system_audio.then(|| format!("{}.monitor", pactl_default("Default Sink").unwrap_or_else(|| "@DEFAULT_SINK@".into())));
-            let cfg = Self::build_for_target(Backend::X11, x_display, &target, resolution, mic, mic_label, fake_mic, system);
+            let cfg = Self::build_for_target(Backend::X11, probe.x_display.clone(), &target, resolution, mic, mic_label, fake_mic, system);
             Ok((cfg, fallback))
         }
     }
@@ -225,6 +210,31 @@ impl CaptureConfig {
             mic_label,
             fake_mic,
             system,
+        }
+    }
+}
+
+/// One look at the machine: the sources on screen and, on macOS, the
+/// permission and microphone report the helper gave in the same run.
+pub struct Probe {
+    pub sources: DiscoveredSources,
+    #[cfg(target_os = "macos")]
+    pub info: sck::Info,
+    #[cfg(not(target_os = "macos"))]
+    pub x_display: String,
+}
+
+impl Probe {
+    pub fn take() -> Result<Self> {
+        #[cfg(target_os = "macos")]
+        {
+            let info = sck::info()?;
+            Ok(Probe { sources: sources::sources_from_sck_info(&info, Some(std::process::id())), info })
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let x_display = std::env::var("DISPLAY").unwrap_or_else(|_| ":0".into());
+            Ok(Probe { sources: sources::discover_x11(&x_display, Some(std::process::id())), x_display })
         }
     }
 }
@@ -407,11 +417,7 @@ pub fn wall_us() -> u64 {
 
 pub fn display_size(display: &str) -> Option<(u32, u32)> {
     let out = Command::new("xdpyinfo").args(["-display", display]).output().ok()?;
-    let s = String::from_utf8_lossy(&out.stdout);
-    let dims = s.lines().find(|l| l.trim_start().starts_with("dimensions:"))?;
-    let wh = dims.split_whitespace().nth(1)?;
-    let (w, h) = wh.split_once('x')?;
-    Some((w.parse().ok()?, h.parse().ok()?))
+    sources::parse_xdpyinfo_dimensions(&String::from_utf8_lossy(&out.stdout))
 }
 
 fn pactl_default(key: &str) -> Option<String> {
@@ -492,19 +498,11 @@ impl FfmpegCapture {
                 s("-video_size"), format!("{}x{}", c.width, c.height), s("-framerate"), c.fps.to_string(),
                 s("-i"), sck_fifo(f, "video").to_string_lossy().into_owned(),
             ]);
-        } else if c.source_kind == SourceKind::Window {
-            let (sw, sh) = c.source_size();
-            let mut input = vec![
-                s("-thread_queue_size"), s("1024"), s("-f"), s("x11grab"), s("-framerate"), c.fps.to_string(),
-            ];
-            if let Some(wid) = &c.source_id {
-                input.extend([s("-window_id"), wid.clone(), s("-video_size"), format!("{sw}x{sh}"), s("-draw_mouse"), s("1"), s("-i"), c.display.clone()]);
-            } else {
-                let (ox, oy) = c.source_bounds.map(|[x, y, _, _]| (x.max(0), y.max(0))).unwrap_or((0, 0));
-                input.extend([s("-video_size"), format!("{sw}x{sh}"), s("-draw_mouse"), s("1"), s("-i"), format!("{}+{ox},{oy}", c.display)]);
-            }
-            a.extend(input);
         } else {
+            // A window is recorded as the screen area it covered when recording
+            // started. x11grab's -window_id stops when the window shrinks or
+            // closes, and on a compositing desktop it returns whatever covers
+            // the window anyway.
             let (sw, sh) = c.source_size();
             let (ox, oy) = c.source_bounds.map(|[x, y, _, _]| (x.max(0), y.max(0))).unwrap_or((0, 0));
             a.extend([
@@ -889,7 +887,7 @@ mod tests {
     }
 
     #[test]
-    fn x11_monitor_offset_and_window_id_args_and_scaling() {
+    fn x11_monitor_offset_and_window_area_args_and_scaling() {
         use crate::sources::{DisplaySource, WindowSource};
 
         let mon = ResolvedTarget::Display(DisplaySource {
@@ -931,9 +929,12 @@ mod tests {
         });
         let c = CaptureConfig::build_for_target(Backend::X11, ":1".into(), &win, Resolution::P720, "mic".into(), "mic".into(), None, None);
         assert_eq!((c.width, c.height), (1280, 800));
+        assert_eq!(c.logical_bounds(), [66, 32, 1441, 901], "the draw surface sits on the recorded area");
         let a = FfmpegCapture::new(c.clone(), "/w/log".into()).args(&f);
-        assert!(a.windows(2).any(|w| w[0] == "-window_id" && w[1] == "0x2a00003"), "window id passed to x11grab: {a:?}");
-        assert!(a.windows(2).any(|w| w[0] == "-i" && w[1] == ":1"));
+        // The window's on-screen area is grabbed from the root, like a monitor.
+        assert!(a.windows(2).any(|w| w[0] == "-i" && w[1] == ":1+66,32"), "window area offset: {a:?}");
+        assert!(a.windows(2).any(|w| w[0] == "-video_size" && w[1] == "1441x901"), "window area size: {a:?}");
+        assert!(!a.iter().any(|v| v == "-window_id"), "x11grab -window_id dies when the window shrinks: {a:?}");
         assert!(a.windows(2).any(|w| w[0] == "-vf" && w[1] == "scale=1280:800"));
         let ms = c.manifest_source();
         assert_eq!(ms.kind, SourceKind::Window);

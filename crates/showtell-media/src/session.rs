@@ -68,6 +68,10 @@ impl RecordingSession {
 pub struct Timeline {
     /// (first video frame wall µs, stop wall µs, bundle ms offset)
     pub spans: Vec<(u64, u64, u64)>,
+    /// How long, over all segments, the video ended before its segment stopped,
+    /// for example because a recorded macOS window closed. Processing holds the
+    /// last frame for that time.
+    pub video_short_ms: u64,
 }
 
 impl Timeline {

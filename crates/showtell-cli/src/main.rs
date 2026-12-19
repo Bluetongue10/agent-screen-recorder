@@ -228,6 +228,12 @@ fn cmd_sources(as_json: bool) -> anyhow::Result<ExitCode> {
             println!("  {:<12} {:<44} {}x{}", w.id, w.label(), w.pixel_width, w.pixel_height);
         }
     }
+    if !found.notes.is_empty() {
+        println!();
+        for note in &found.notes {
+            println!("Note: {note}");
+        }
+    }
     Ok(ExitCode::SUCCESS)
 }
 
@@ -241,7 +247,7 @@ fn cmd_record(
     capture_only: bool,
 ) -> anyhow::Result<ExitCode> {
     use showtell_core::Mode;
-    use showtell_media::capture::{wall_us, Capture, CaptureConfig, FfmpegCapture, SegmentFiles};
+    use showtell_media::capture::{wall_us, Capture, CaptureConfig, FfmpegCapture, Probe, SegmentFiles};
     use showtell_media::session::{RecordingSession, SegmentRecord, WallAnnotation};
     use showtell_media::{ffmpeg, importer, pipeline};
     use std::time::Duration;
@@ -252,7 +258,7 @@ fn cmd_record(
         (None, None) => (SourceSelection::main_display(), false),
         (Some(_), Some(_)) => anyhow::bail!("use either --display or --window, not both"),
     };
-    let (cfg, fallback) = CaptureConfig::from_selection(&selection, meeting, resolution, strict)?;
+    let (cfg, fallback) = CaptureConfig::from_probe(&Probe::take()?, &selection, meeting, resolution, strict)?;
     if let Some(note) = fallback {
         eprintln!("warning: {note}");
     }

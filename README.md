@@ -4,9 +4,9 @@ Record a monitor or an open application window, narrate a walkthrough, or captur
 
 ## Choose a monitor or window
 
-showtell automatically discovers connected monitors and open application windows (excluding its own windows, hidden or tiny windows, and desktop/panel windows):
+showtell automatically discovers connected monitors and open application windows (excluding its own windows, hidden or tiny windows, and desktop/panel windows). Minimised windows and windows on another workspace are not listed.
 
-- **In the app.** Open the **Screen** card and switch between **Display** and **Window**. Use the picker below it to choose a monitor (showing name, resolution, and `Main`) or an application window (showing app name, title, and size), and click **↻** / **Refresh** after plugging in a display or opening a window. Your selection is saved in settings; if the chosen monitor or window is gone when recording starts, showtell falls back to the main display and tells you. **Region** is disabled in this build.
+- **In the app.** Open the **Screen** card and switch between **Display** and **Window**. Use the picker below it to choose a monitor (showing name, resolution, and `Main`) or an application window (showing app name, title, and size), and click **↻** / **Refresh** after plugging in a display or opening a window. Your selection is saved in settings. If the chosen monitor or window is gone when recording starts, showtell records the main display for that one recording and tells you during the countdown, so you can cancel. Your saved choice stays, so an external monitor you unplugged is picked again next time. **Region** is disabled in this build.
 - **In the CLI.** List available sources and record one directly:
 
 ```
@@ -15,11 +15,15 @@ showtell record --display <id>   # record a specific monitor (ID or name)
 showtell record --window <id>    # record a specific window
 ```
 
+The CLI does not fall back: an unknown `--display` or `--window` is an error.
+
 The **Native**, **1080p** (default), and **720p** resolution presets scale the chosen monitor or window without upscaling. Each bundle records the captured source in `manifest.json` under `source` (`kind`, `id`, `name`, `width_px`, `height_px`, plus `app` and `title` for windows).
 
 ## Run on Linux X11
 
-See [the build notes](BUILD-NOTES.md) for dependencies, fixture audio, and test results. Start the app with `./scripts/run-linux.sh`. On first use, the app downloads the transcription model. Recordings stay in `~/Recordings/showtell`. Monitor discovery uses `xrandr --listmonitors` and window discovery uses `xprop` and `xwininfo`; capture uses `ffmpeg -f x11grab` (monitor coordinates for displays, `-window_id` for windows).
+See [the build notes](BUILD-NOTES.md) for dependencies, fixture audio, and test results. Start the app with `./scripts/run-linux.sh`. On first use, the app downloads the transcription model. Recordings stay in `~/Recordings/showtell`. Monitor discovery uses `xrandr --listmonitors` and window discovery uses `xprop` and `xwininfo`. Capture uses `ffmpeg -f x11grab` on an area of the screen.
+
+On X11, **Window** records the area the window covered on screen when recording started, without the invisible shadow margins of GTK windows. The area does not follow a window you move or resize, and anything on top of it is in the video, including showtell's own capsule. Without `xrandr`, the whole X screen shows as one display. Without `xprop` or `xwininfo`, no windows are listed. `showtell sources` and the app say which tool is missing.
 
 Hold **Ctrl+Alt+Shift** and press **Space** to start or stop, **D** to draw, **M** to mark, **P** to pause or resume, and **T** to toggle the transcript. While drawing, use **B** for a box, **A** for an arrow, **P** for pen, **H** for highlighter, and **S** for spotlight. Press **Esc** to return to the live display.
 
@@ -47,7 +51,7 @@ This runs `cargo build --release --workspace` and `npx @tauri-apps/cli@2 build -
 
 On first use, the app downloads the transcription model (740 MB) to `~/Library/Application Support/showtell/models`. Settings live in the same folder. Recordings stay in `~/Recordings/showtell`, the same place as on Linux, so the CLI and docs read the same on both.
 
-Shortcuts are the same chord as on Linux: hold **⌃⌥⇧** (Control, Option, Shift) and press **Space**, **D**, **M**, **P**, **T** or **A**. On macOS, monitor and window discovery and capture use ScreenCaptureKit (`SCContentFilter` for either a display or a single window). showtell leaves its own windows (panel, capsule, live transcript, draw toolbar) out of the capture, aligns the draw surface to the chosen monitor or window, and composites your drawings and placed marks onto `video.mp4` during processing (manifest `"overlay": "composited"`). Key frames keep both inked (`frames/fNN.png`) and clean (`frames/fNN.clean.png`) copies. You can pick **Native**, **1080p** (default), or **720p** in the Screen card or pass `--resolution` to `showtell record`.
+Shortcuts are the same chord as on Linux: hold **⌃⌥⇧** (Control, Option, Shift) and press **Space**, **D**, **M**, **P**, **T** or **A**. On macOS, monitor and window discovery and capture use ScreenCaptureKit (`SCContentFilter` for either a display or a single window). showtell leaves its own windows (panel, capsule, live transcript, draw toolbar) out of the capture, aligns the draw surface to the chosen monitor or window, and composites your drawings and placed marks onto `video.mp4` during processing (manifest `"overlay": "composited"`). Key frames keep both inked (`frames/fNN.png`) and clean (`frames/fNN.clean.png`) copies. Window capture leaves out the app's menus, popovers and sheets, which are separate windows. If the recorded window closes, capture ends there: the bundle still completes with the video holding its last frame, but nothing said after that point is recorded. You can pick **Native**, **1080p** (default), or **720p** in the Screen card or pass `--resolution` to `showtell record`.
 
 ### Manual test on a Mac
 

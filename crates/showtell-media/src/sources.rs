@@ -2,7 +2,7 @@
 //! (ScreenCaptureKit via `showtell-sck`) and Linux (X11 via `xrandr`, `xprop`,
 //! and `xwininfo`), plus selection resolution and fallback.
 
-use crate::capture::{display_size, sck};
+use crate::capture::sck;
 use showtell_core::SourceKind;
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -62,6 +62,9 @@ impl WindowSource {
 pub struct DiscoveredSources {
     pub displays: Vec<DisplaySource>,
     pub windows: Vec<WindowSource>,
+    /// Plain sentences about what discovery could not do, such as a missing tool.
+    #[serde(default)]
+    pub notes: Vec<String>,
 }
 
 impl DiscoveredSources {
@@ -223,7 +226,11 @@ pub fn resolve_source(sources: &DiscoveredSources, selection: &SourceSelection, 
             })
         }
         SourceSelection::Window { id, app, title } => {
-            if let Some(w) = sources.find_window(id) {
+            // Window ids are reused after an app or the machine restarts, so a
+            // saved window under the same id but from another app is gone.
+            let saved_app = app.as_deref().map(str::trim).filter(|a| !a.is_empty());
+            let same_app = |w: &&WindowSource| saved_app.is_none_or(|a| a.eq_ignore_ascii_case(w.app.trim()));
+            if let Some(w) = sources.find_window(id).filter(same_app) {
                 return Ok(SourceResolution { target: ResolvedTarget::Window(w.clone()), fallback_reason: None });
             }
             let label = format_saved_window(id, app.as_deref(), title.as_deref());
@@ -287,24 +294,12 @@ pub fn discover() -> Result<DiscoveredSources> {
     }
 }
 
-/// Query current logical bounds `[x, y, width, height]` of a window, in case it
-/// was moved or resized after recording started.
+/// Current logical bounds `[x, y, width, height]` of a window. ScreenCaptureKit
+/// follows a moved window, so the macOS draw surface asks for this. X11 records
+/// a fixed area and never needs it.
 pub fn window_bounds(window_id: &str) -> Option<[i32; 4]> {
-    #[cfg(target_os = "macos")]
-    {
-        let sources = discover().ok()?;
-        sources.find_window(window_id).map(|w| [w.x, w.y, w.width as i32, w.height as i32])
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let display = std::env::var("DISPLAY").unwrap_or_else(|_| ":0".into());
-        let out = Command::new("xwininfo").args(["-display", &display, "-id", window_id]).output().ok()?;
-        if !out.status.success() {
-            return None;
-        }
-        let geom = parse_xwininfo(&String::from_utf8_lossy(&out.stdout))?;
-        Some([geom.x, geom.y, geom.width as i32, geom.height as i32])
-    }
+    let sources = discover().ok()?;
+    sources.find_window(window_id).map(|w| [w.x, w.y, w.width as i32, w.height as i32])
 }
 
 // ------------------------------------------------------------ ScreenCaptureKit
@@ -366,22 +361,54 @@ pub fn sources_from_sck_info(info: &sck::Info, exclude_pid: Option<u32>) -> Disc
         })
         .collect();
 
-    DiscoveredSources { displays, windows }
+    DiscoveredSources { displays, windows, notes: vec![] }
 }
 
 // ------------------------------------------------------------------- Linux X11
 
 pub fn discover_x11(display: &str, exclude_pid: Option<u32>) -> DiscoveredSources {
-    let mut displays = Command::new("xrandr")
-        .args(["--display", display, "--listmonitors"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| parse_xrandr_monitors(&String::from_utf8_lossy(&o.stdout)))
-        .unwrap_or_default();
+    discover_x11_with(display, exclude_pid, &|tool, args| Command::new(tool).args(args).output())
+}
 
+/// Runs one X tool and returns its output. Tests pass recorded output instead.
+pub type RunTool<'a> = &'a dyn Fn(&str, &[&str]) -> std::io::Result<std::process::Output>;
+
+/// The stdout of a tool that ran and succeeded, or the note to show when it could not be spawned.
+fn tool_stdout(run: RunTool, tool: &str, args: &[&str]) -> std::result::Result<Option<String>, String> {
+    match run(tool, args) {
+        Ok(o) if o.status.success() => Ok(Some(String::from_utf8_lossy(&o.stdout).into_owned())),
+        Ok(_) => Ok(None),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(format!("{tool} is not installed")),
+        Err(e) => Err(format!("{tool} could not run ({e})")),
+    }
+}
+
+pub fn discover_x11_with(display: &str, exclude_pid: Option<u32>, run: RunTool) -> DiscoveredSources {
+    let mut notes = vec![];
+    let xrandr = tool_stdout(run, "xrandr", &["--display", display, "--listmonitors"]);
+    let mut displays = match &xrandr {
+        Ok(Some(out)) => parse_xrandr_monitors(out),
+        _ => vec![],
+    };
     if displays.is_empty() {
-        let (w, h) = display_size(display).unwrap_or((1920, 1080));
+        let why = match xrandr {
+            Err(e) => e,
+            Ok(_) => "xrandr listed no monitors".into(),
+        };
+        let size = match tool_stdout(run, "xdpyinfo", &["-display", display]) {
+            Ok(Some(out)) => parse_xdpyinfo_dimensions(&out),
+            _ => None,
+        };
+        let (w, h) = match size {
+            Some(wh) => {
+                notes.push(format!("Monitors are not listed one by one because {why}, so the whole X screen shows as one display."));
+                wh
+            }
+            None => {
+                notes.push(format!("The screen size is a guess of 1920x1080 because {why} and xdpyinfo could not report it."));
+                (1920, 1080)
+            }
+        };
         displays.push(DisplaySource {
             id: display.to_string(),
             name: format!("Display {display}"),
@@ -394,53 +421,64 @@ pub fn discover_x11(display: &str, exclude_pid: Option<u32>) -> DiscoveredSource
             pixel_height: h,
         });
     }
+    // x11grab can only read inside the X screen, which spans every monitor.
+    let screen = (
+        displays.iter().map(|d| d.x + d.width as i32).max().unwrap_or(0).max(0) as u32,
+        displays.iter().map(|d| d.y + d.height as i32).max().unwrap_or(0).max(0) as u32,
+    );
 
-    let window_ids = x11_client_window_ids(display);
     let mut windows = Vec::new();
-    for wid in window_ids {
-        let Ok(xp) = Command::new("xprop")
-            .args(["-display", display, "-id", &wid, "_NET_WM_NAME", "WM_NAME", "WM_CLASS", "_NET_WM_WINDOW_TYPE", "_NET_WM_STATE", "_NET_WM_PID"])
-            .output()
-        else {
-            continue;
-        };
-        if !xp.status.success() {
-            continue;
-        }
-        let Ok(xi) = Command::new("xwininfo").args(["-display", display, "-id", &wid]).output() else {
-            continue;
-        };
-        if !xi.status.success() {
-            continue;
-        }
-        if let Some(win) = parse_x11_window(&wid, &String::from_utf8_lossy(&xp.stdout), &String::from_utf8_lossy(&xi.stdout), exclude_pid) {
-            windows.push(win);
+    match x11_client_window_ids(display, run) {
+        Err(e) => notes.push(format!("Windows cannot be listed because {e}.")),
+        Ok(ids) => {
+            for wid in ids {
+                let props = ["-display", display, "-id", wid.as_str(), "_NET_WM_NAME", "WM_NAME", "WM_CLASS", "_NET_WM_WINDOW_TYPE", "_NET_WM_STATE", "_NET_WM_PID", "_GTK_FRAME_EXTENTS"];
+                let xp = match tool_stdout(run, "xprop", &props) {
+                    Ok(Some(out)) => out,
+                    Ok(None) => continue,
+                    Err(e) => {
+                        notes.push(format!("Windows cannot be listed because {e}."));
+                        break;
+                    }
+                };
+                let xi = match tool_stdout(run, "xwininfo", &["-display", display, "-id", wid.as_str()]) {
+                    Ok(Some(out)) => out,
+                    Ok(None) => continue,
+                    Err(e) => {
+                        notes.push(format!("Windows cannot be listed because {e}."));
+                        break;
+                    }
+                };
+                if let Some(win) = parse_x11_window(&wid, &xp, &xi, screen, exclude_pid) {
+                    windows.push(win);
+                }
+            }
         }
     }
 
-    DiscoveredSources { displays, windows }
+    DiscoveredSources { displays, windows, notes }
 }
 
-fn x11_client_window_ids(display: &str) -> Vec<String> {
-    if let Ok(out) = Command::new("xprop").args(["-display", display, "-root", "_NET_CLIENT_LIST_STACKING"]).output() {
-        if out.status.success() {
-            let mut ids = parse_xprop_window_list(&String::from_utf8_lossy(&out.stdout));
-            if !ids.is_empty() {
-                // Stacking order is bottom-to-top; reverse so top-most/recent windows appear first.
-                ids.reverse();
-                return ids;
-            }
+/// Top-most first. Errs only when xprop cannot be run at all.
+fn x11_client_window_ids(display: &str, run: RunTool) -> std::result::Result<Vec<String>, String> {
+    if let Some(out) = tool_stdout(run, "xprop", &["-display", display, "-root", "_NET_CLIENT_LIST_STACKING"])? {
+        let mut ids = parse_xprop_window_list(&out);
+        if !ids.is_empty() {
+            // Stacking order is bottom-to-top.
+            ids.reverse();
+            return Ok(ids);
         }
     }
-    if let Ok(out) = Command::new("xprop").args(["-display", display, "-root", "_NET_CLIENT_LIST"]).output() {
-        if out.status.success() {
-            let ids = parse_xprop_window_list(&String::from_utf8_lossy(&out.stdout));
-            if !ids.is_empty() {
-                return ids;
-            }
-        }
-    }
-    vec![]
+    Ok(tool_stdout(run, "xprop", &["-display", display, "-root", "_NET_CLIENT_LIST"])?
+        .map(|out| parse_xprop_window_list(&out))
+        .unwrap_or_default())
+}
+
+/// The `dimensions:` line of `xdpyinfo`.
+pub fn parse_xdpyinfo_dimensions(out: &str) -> Option<(u32, u32)> {
+    let dims = out.lines().find(|l| l.trim_start().starts_with("dimensions:"))?;
+    let (w, h) = dims.split_whitespace().nth(1)?.split_once('x')?;
+    Some((w.parse().ok()?, h.parse().ok()?))
 }
 
 /// Parse `xrandr --listmonitors` output.
@@ -590,14 +628,25 @@ const EXCLUDED_X11_WINDOW_STATES: &[&str] = &[
     "_NET_WM_STATE_SKIP_TASKBAR",
 ];
 
+/// The part of a window that is on screen: the client area minus the invisible
+/// shadow margins a client-side decorated GTK window reports in
+/// `_GTK_FRAME_EXTENTS` (left, right, top, bottom), cut to the X screen.
+fn visible_rect(geom: &XWinGeom, extents: [u32; 4], screen: (u32, u32)) -> Option<(i32, i32, u32, u32)> {
+    let [left, right, top, bottom] = extents.map(i64::from);
+    let x0 = (geom.x as i64 + left).max(0);
+    let y0 = (geom.y as i64 + top).max(0);
+    let x1 = (geom.x as i64 + geom.width as i64 - right).min(screen.0 as i64);
+    let y1 = (geom.y as i64 + geom.height as i64 - bottom).min(screen.1 as i64);
+    (x1 > x0 && y1 > y0).then(|| (x0 as i32, y0 as i32, (x1 - x0) as u32, (y1 - y0) as u32))
+}
+
 /// Parse `xprop` and `xwininfo` outputs for one X11 window, filtering out
 /// showtell's own windows, hidden/tiny windows, and desktop/panel windows.
-pub fn parse_x11_window(id: &str, xprop_out: &str, xwininfo_out: &str, exclude_pid: Option<u32>) -> Option<WindowSource> {
+/// The window's position and size describe its visible rectangle on the
+/// `screen` (width, height), which is what X11 records.
+pub fn parse_x11_window(id: &str, xprop_out: &str, xwininfo_out: &str, screen: (u32, u32), exclude_pid: Option<u32>) -> Option<WindowSource> {
     let geom = parse_xwininfo(xwininfo_out)?;
     if !geom.viewable || !geom.input_output {
-        return None;
-    }
-    if geom.width < MIN_WINDOW_WIDTH || geom.height < MIN_WINDOW_HEIGHT {
         return None;
     }
 
@@ -605,6 +654,7 @@ pub fn parse_x11_window(id: &str, xprop_out: &str, xwininfo_out: &str, exclude_p
     let mut wm_name: Option<String> = None;
     let mut wm_class: Vec<String> = Vec::new();
     let mut pid: Option<u32> = None;
+    let mut extents = [0u32; 4];
 
     for line in xprop_out.lines() {
         let l = line.trim();
@@ -633,6 +683,12 @@ pub fn parse_x11_window(id: &str, xprop_out: &str, xwininfo_out: &str, exclude_p
                 "_NET_WM_PID" => {
                     pid = rhs.trim().parse().ok();
                 }
+                "_GTK_FRAME_EXTENTS" => {
+                    let v: Vec<u32> = rhs.split(',').filter_map(|n| n.trim().parse().ok()).collect();
+                    if let [l, r, t, b] = v[..] {
+                        extents = [l, r, t, b];
+                    }
+                }
                 _ => {}
             }
         }
@@ -642,63 +698,68 @@ pub fn parse_x11_window(id: &str, xprop_out: &str, xwininfo_out: &str, exclude_p
         return None;
     }
 
-    let title = net_name.or(wm_name).unwrap_or_default().trim().to_string();
-    if title.is_empty() {
+    let (x, y, width, height) = visible_rect(&geom, extents, screen)?;
+    if width < MIN_WINDOW_WIDTH || height < MIN_WINDOW_HEIGHT {
         return None;
     }
 
+    let title = net_name.or(wm_name).unwrap_or_default().trim().to_string();
     let app = wm_class
         .get(1)
         .filter(|s| !s.trim().is_empty())
         .or_else(|| wm_class.first())
         .map(|s| s.trim().to_string())
         .unwrap_or_default();
+    // An untitled window is listed under its app's name.
+    if title.is_empty() && app.is_empty() {
+        return None;
+    }
 
     if is_showtell_name(&title) || wm_class.iter().any(|c| is_showtell_name(c)) {
         return None;
     }
 
-    Some(WindowSource {
-        id: id.to_string(),
-        app,
-        title,
-        x: geom.x,
-        y: geom.y,
-        width: geom.width,
-        height: geom.height,
-        pixel_width: geom.width,
-        pixel_height: geom.height,
-        pid,
-    })
+    Some(WindowSource { id: id.to_string(), app, title, x, y, width, height, pixel_width: width, pixel_height: height, pid })
 }
 
 /// Extract quoted strings from an xprop value, e.g. `"brave-browser", "Brave-browser"`.
+/// Outside a UTF-8 locale xprop writes non-ASCII bytes as octal escapes such as
+/// `\342\200\224`, and compound text wraps UTF-8 runs in `ESC % G` … `ESC % @`.
 fn parse_xprop_quoted_strings(rhs: &str) -> Vec<String> {
     let mut out = Vec::new();
-    let mut chars = rhs.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c != '"' {
+    let bytes = rhs.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] != b'"' {
+            i += 1;
             continue;
         }
-        let mut buf = String::new();
-        while let Some(ch) = chars.next() {
-            if ch == '\\' {
-                if let Some(esc) = chars.next() {
-                    match esc {
-                        'n' => buf.push('\n'),
-                        't' => buf.push('\t'),
-                        '\\' => buf.push('\\'),
-                        '"' => buf.push('"'),
-                        other => buf.push(other),
-                    }
-                }
-            } else if ch == '"' {
-                break;
-            } else {
-                buf.push(ch);
+        i += 1;
+        let mut buf: Vec<u8> = Vec::new();
+        while i < bytes.len() && bytes[i] != b'"' {
+            if bytes[i] != b'\\' || i + 1 == bytes.len() {
+                buf.push(bytes[i]);
+                i += 1;
+                continue;
             }
+            i += 1;
+            let octal = bytes[i..].iter().take(3).take_while(|b| (b'0'..=b'7').contains(b)).count();
+            if octal > 0 {
+                let digits = std::str::from_utf8(&bytes[i..i + octal]).unwrap_or("0");
+                buf.push(u32::from_str_radix(digits, 8).unwrap_or(0) as u8);
+                i += octal;
+                continue;
+            }
+            buf.push(match bytes[i] {
+                b'n' => b'\n',
+                b't' => b'\t',
+                other => other,
+            });
+            i += 1;
         }
-        out.push(buf);
+        i += 1;
+        let text = String::from_utf8_lossy(&buf).replace("\u{1b}%G", "").replace("\u{1b}%@", "");
+        out.push(text);
     }
     out
 }
@@ -716,6 +777,8 @@ pub fn validate_selection_non_empty(selection: &SourceSelection) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const SCREEN: (u32, u32) = (3840, 2160);
 
     #[test]
     fn parses_single_and_multi_monitor_xrandr_output() {
@@ -776,7 +839,7 @@ _NET_WM_WINDOW_TYPE(ATOM) = _NET_WM_WINDOW_TYPE_NORMAL
 _NET_WM_STATE(ATOM) = _NET_WM_STATE_MAXIMIZED_HORZ, _NET_WM_STATE_FOCUSED
 _NET_WM_PID(CARDINAL) = 638616
 "#;
-        let w = parse_x11_window("0x2a00003", xprop_ok, geom_ok, Some(9999)).unwrap();
+        let w = parse_x11_window("0x2a00003", xprop_ok, geom_ok, SCREEN, Some(9999)).unwrap();
         assert_eq!(w.id, "0x2a00003");
         assert_eq!(w.app, "Brave-browser");
         assert_eq!(w.title, "Checkout \"staging\" - Brave");
@@ -784,7 +847,7 @@ _NET_WM_PID(CARDINAL) = 638616
         assert_eq!(w.pid, Some(638616));
 
         // Own PID excluded
-        assert!(parse_x11_window("0x2a00003", xprop_ok, geom_ok, Some(638616)).is_none());
+        assert!(parse_x11_window("0x2a00003", xprop_ok, geom_ok, SCREEN, Some(638616)).is_none());
 
         // Desktop window excluded
         let desktop = r#"
@@ -794,7 +857,7 @@ _NET_WM_WINDOW_TYPE(ATOM) = _NET_WM_WINDOW_TYPE_DESKTOP
 _NET_WM_STATE(ATOM) = _NET_WM_STATE_STICKY
 _NET_WM_PID(CARDINAL) = 100
 "#;
-        assert!(parse_x11_window("0x4400007", desktop, geom_ok, None).is_none());
+        assert!(parse_x11_window("0x4400007", desktop, geom_ok, SCREEN, None).is_none());
 
         // Hidden window excluded
         let hidden = r#"
@@ -804,7 +867,7 @@ _NET_WM_WINDOW_TYPE(ATOM) = _NET_WM_WINDOW_TYPE_NORMAL
 _NET_WM_STATE(ATOM) = _NET_WM_STATE_HIDDEN
 _NET_WM_PID(CARDINAL) = 101
 "#;
-        assert!(parse_x11_window("0x2600007", hidden, geom_ok, None).is_none());
+        assert!(parse_x11_window("0x2600007", hidden, geom_ok, SCREEN, None).is_none());
 
         // Showtell's own window excluded by class/title even if PID is unknown
         let own = r#"
@@ -812,7 +875,7 @@ _NET_WM_NAME(UTF8_STRING) = "showtell"
 WM_CLASS(STRING) = "showtell-app", "Showtell-app"
 _NET_WM_WINDOW_TYPE(ATOM) = _NET_WM_WINDOW_TYPE_NORMAL
 "#;
-        assert!(parse_x11_window("0x555", own, geom_ok, None).is_none());
+        assert!(parse_x11_window("0x555", own, geom_ok, SCREEN, None).is_none());
 
         // Tiny window excluded
         let geom_tiny = "\
@@ -823,11 +886,11 @@ _NET_WM_WINDOW_TYPE(ATOM) = _NET_WM_WINDOW_TYPE_NORMAL
   Class: InputOutput
   Map State: IsViewable
 ";
-        assert!(parse_x11_window("0x2a00003", xprop_ok, geom_tiny, None).is_none());
+        assert!(parse_x11_window("0x2a00003", xprop_ok, geom_tiny, SCREEN, None).is_none());
 
         // Unmapped window excluded
         let geom_unmapped = geom_ok.replace("IsViewable", "IsUnMapped");
-        assert!(parse_x11_window("0x2a00003", xprop_ok, &geom_unmapped, None).is_none());
+        assert!(parse_x11_window("0x2a00003", xprop_ok, &geom_unmapped, SCREEN, None).is_none());
     }
 
     #[test]
@@ -868,6 +931,7 @@ _NET_WM_WINDOW_TYPE(ATOM) = _NET_WM_WINDOW_TYPE_NORMAL
             windows: vec![
                 WindowSource { id: "0x2a00003".into(), app: "Safari".into(), title: "Checkout".into(), x: 80, y: 60, width: 1200, height: 800, pixel_width: 2400, pixel_height: 1600, pid: Some(10) },
             ],
+            notes: vec![],
         };
 
         // Default picks main display
@@ -906,5 +970,171 @@ _NET_WM_WINDOW_TYPE(ATOM) = _NET_WM_WINDOW_TYPE_NORMAL
         // Strict resolution errors when missing
         assert!(resolve_strict(&sources, &SourceSelection::window("0xdeadbeef", None, None)).is_err());
         assert!(resolve_strict(&sources, &SourceSelection::display("99", None)).is_err());
+    }
+
+    /// `xwininfo -id` for a gnome-terminal on GNOME, recorded on a 3840x2160 screen.
+    const TERMINAL_XWININFO: &str = "
+xwininfo: Window id: 0x500000a \"user@host: ~\"
+
+  Absolute upper-left X:  90
+  Absolute upper-left Y:  59
+  Relative upper-left X:  90
+  Relative upper-left Y:  59
+  Width: 866
+  Height: 629
+  Depth: 32
+  Visual: 0x82
+  Visual Class: TrueColor
+  Border width: 0
+  Class: InputOutput
+  Colormap: 0x5000009 (not installed)
+  Bit Gravity State: NorthWestGravity
+  Window Gravity State: NorthWestGravity
+  Backing Store State: NotUseful
+  Save Under State: no
+  Map State: IsViewable
+  Override Redirect State: no
+  Corners:  +90+59  -2884+59  -2884-1472  +90-1472
+  -geometry 80x24+90+59
+";
+
+    const TERMINAL_XPROP: &str = r#"_NET_WM_NAME(UTF8_STRING) = "user@host: ~"
+WM_NAME(STRING) = "user@host: ~"
+WM_CLASS(STRING) = "gnome-terminal-server", "Gnome-terminal"
+_NET_WM_WINDOW_TYPE(ATOM) = _NET_WM_WINDOW_TYPE_NORMAL
+_NET_WM_STATE(ATOM) = 
+_NET_WM_PID(CARDINAL) = 281936
+_GTK_FRAME_EXTENTS(CARDINAL) = 26, 26, 23, 29
+"#;
+
+    #[test]
+    fn a_client_side_decorated_window_is_listed_without_its_shadow_margins() {
+        let w = parse_x11_window("0x500000a", TERMINAL_XPROP, TERMINAL_XWININFO, SCREEN, None).unwrap();
+        // 90+26, 59+23, 866-26-26, 629-23-29
+        assert_eq!((w.x, w.y, w.width, w.height), (116, 82, 814, 577));
+        assert_eq!((w.pixel_width, w.pixel_height), (814, 577));
+
+        // Without the property, the client area is the window.
+        let plain = TERMINAL_XPROP.replace("_GTK_FRAME_EXTENTS(CARDINAL) = 26, 26, 23, 29\n", "_GTK_FRAME_EXTENTS:  not found.\n");
+        let w = parse_x11_window("0x500000a", &plain, TERMINAL_XWININFO, SCREEN, None).unwrap();
+        assert_eq!((w.x, w.y, w.width, w.height), (90, 59, 866, 629));
+    }
+
+    #[test]
+    fn a_window_partly_off_screen_is_cut_to_the_screen_and_a_sliver_is_not_listed() {
+        let at = |x: i32, y: i32| TERMINAL_XWININFO.replace("upper-left X:  90", &format!("upper-left X:  {x}")).replace("upper-left Y:  59", &format!("upper-left Y:  {y}"));
+        // Hanging off the right and bottom edges: visible part ends at the screen edge.
+        let w = parse_x11_window("0x500000a", TERMINAL_XPROP, &at(3500, 1900), SCREEN, None).unwrap();
+        assert_eq!((w.x, w.y, w.width, w.height), (3526, 1923, 314, 237));
+        // Hanging off the top-left: starts at 0,0.
+        let w = parse_x11_window("0x500000a", TERMINAL_XPROP, &at(-300, -200), SCREEN, None).unwrap();
+        assert_eq!((w.x, w.y, w.width, w.height), (0, 0, 866 - 26 - 26 - 300 + 26, 629 - 23 - 29 - 200 + 23));
+        // Only 50 px of it on screen.
+        assert!(parse_x11_window("0x500000a", TERMINAL_XPROP, &at(3790 - 26, 100), SCREEN, None).is_none());
+        // Entirely off screen.
+        assert!(parse_x11_window("0x500000a", TERMINAL_XPROP, &at(5000, 100), SCREEN, None).is_none());
+    }
+
+    #[test]
+    fn titles_xprop_escapes_in_the_c_locale_decode_to_utf8() {
+        // `LC_ALL=C xprop` output for a Firefox window whose title has an em dash.
+        let c_locale = r#"_NET_WM_NAME(UTF8_STRING) = "Docs \342\200\224 Mozilla Firefox"
+WM_NAME(COMPOUND_TEXT) = "Docs \033%G\342\200\224\033%@ Mozilla Firefox"
+WM_CLASS(STRING) = "Navigator", "firefox_firefox"
+_NET_WM_WINDOW_TYPE(ATOM) = _NET_WM_WINDOW_TYPE_NORMAL
+"#;
+        let w = parse_x11_window("0x4200060", c_locale, TERMINAL_XWININFO, SCREEN, None).unwrap();
+        assert_eq!(w.title, "Docs — Mozilla Firefox");
+        let wm_only = c_locale.lines().skip(1).collect::<Vec<_>>().join("\n");
+        let w = parse_x11_window("0x4200060", &wm_only, TERMINAL_XWININFO, SCREEN, None).unwrap();
+        assert_eq!(w.title, "Docs — Mozilla Firefox");
+    }
+
+    #[test]
+    fn an_untitled_window_is_listed_under_its_app_name() {
+        let untitled = TERMINAL_XPROP.replace("\"user@host: ~\"", "\"\"");
+        let w = parse_x11_window("0x500000a", &untitled, TERMINAL_XWININFO, SCREEN, None).unwrap();
+        assert_eq!(w.label(), "Gnome-terminal");
+        let anonymous = untitled.replace("WM_CLASS(STRING) = \"gnome-terminal-server\", \"Gnome-terminal\"\n", "");
+        assert!(parse_x11_window("0x500000a", &anonymous, TERMINAL_XWININFO, SCREEN, None).is_none());
+    }
+
+    fn ok(stdout: &str) -> std::io::Result<std::process::Output> {
+        use std::os::unix::process::ExitStatusExt;
+        Ok(std::process::Output { status: std::process::ExitStatus::from_raw(0), stdout: stdout.as_bytes().to_vec(), stderr: vec![] })
+    }
+
+    fn missing() -> std::io::Result<std::process::Output> {
+        Err(std::io::Error::from(std::io::ErrorKind::NotFound))
+    }
+
+    /// A desktop where `installed` tools answer like this GNOME machine does.
+    fn desktop(installed: &'static [&'static str]) -> impl Fn(&str, &[&str]) -> std::io::Result<std::process::Output> {
+        move |tool, args| {
+            if !installed.contains(&tool) {
+                return missing();
+            }
+            match (tool, args.last().copied()) {
+                ("xrandr", _) => ok("Monitors: 1\n 0: +*HDMI-1 3840/597x2160/336+0+0  HDMI-1\n"),
+                ("xdpyinfo", _) => ok("screen #0:\n  dimensions:    3840x2160 pixels (602x341 millimeters)\n"),
+                ("xprop", Some("_NET_CLIENT_LIST_STACKING")) => ok("_NET_CLIENT_LIST_STACKING(WINDOW): window id # 0x500000a\n"),
+                ("xprop", _) => ok(TERMINAL_XPROP),
+                ("xwininfo", _) => ok(TERMINAL_XWININFO),
+                _ => missing(),
+            }
+        }
+    }
+
+    #[test]
+    fn discovery_says_what_it_could_not_do_when_a_tool_is_missing() {
+        let all = discover_x11_with(":1", None, &desktop(&["xrandr", "xdpyinfo", "xprop", "xwininfo"]));
+        assert!(all.notes.is_empty(), "{:?}", all.notes);
+        assert_eq!(all.displays[0].id, "HDMI-1");
+        assert_eq!(all.windows.len(), 1);
+
+        let no_xprop = discover_x11_with(":1", None, &desktop(&["xrandr", "xdpyinfo", "xwininfo"]));
+        assert!(no_xprop.windows.is_empty());
+        assert_eq!(no_xprop.notes, ["Windows cannot be listed because xprop is not installed."]);
+
+        let no_xwininfo = discover_x11_with(":1", None, &desktop(&["xrandr", "xdpyinfo", "xprop"]));
+        assert!(no_xwininfo.windows.is_empty());
+        assert_eq!(no_xwininfo.notes, ["Windows cannot be listed because xwininfo is not installed."]);
+
+        let no_xrandr = discover_x11_with(":1", None, &desktop(&["xdpyinfo", "xprop", "xwininfo"]));
+        assert_eq!(no_xrandr.displays.len(), 1);
+        assert_eq!((no_xrandr.displays[0].width, no_xrandr.displays[0].height), (3840, 2160));
+        assert_eq!(no_xrandr.notes, ["Monitors are not listed one by one because xrandr is not installed, so the whole X screen shows as one display."]);
+        assert_eq!(no_xrandr.windows.len(), 1, "windows are still listed");
+
+        let bare = discover_x11_with(":1", None, &desktop(&[]));
+        assert_eq!((bare.displays[0].width, bare.displays[0].height), (1920, 1080));
+        assert_eq!(
+            bare.notes,
+            [
+                "The screen size is a guess of 1920x1080 because xrandr is not installed and xdpyinfo could not report it.",
+                "Windows cannot be listed because xprop is not installed.",
+            ]
+        );
+        let json = serde_json::to_value(&bare).unwrap();
+        assert_eq!(json["notes"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_saved_window_whose_id_now_belongs_to_another_app_is_gone() {
+        let sources = DiscoveredSources {
+            displays: vec![DisplaySource { id: "HDMI-1".into(), name: "HDMI-1".into(), main: true, x: 0, y: 0, width: 3840, height: 2160, pixel_width: 3840, pixel_height: 2160 }],
+            windows: vec![WindowSource { id: "0x500000a".into(), app: "Gnome-terminal".into(), title: "user@host: ~".into(), x: 116, y: 82, width: 814, height: 577, pixel_width: 814, pixel_height: 577, pid: None }],
+            notes: vec![],
+        };
+        let saved = SourceSelection::window("0x500000a", Some("Brave-browser".into()), Some("Checkout".into()));
+        let r = resolve_source(&sources, &saved, None).unwrap();
+        assert_eq!(r.target.id(), "HDMI-1");
+        assert_eq!(r.fallback_reason.as_deref(), Some("Window \"Brave-browser — Checkout\" is no longer open; recording HDMI-1 instead."));
+
+        // Same app (any case), or a selection without an app, still matches.
+        let same = SourceSelection::window("0x500000a", Some("gnome-terminal".into()), None);
+        assert_eq!(resolve_source(&sources, &same, None).unwrap().target.id(), "0x500000a");
+        // The CLI passes only an id and matches by id alone.
+        assert_eq!(resolve_strict(&sources, &SourceSelection::window("0x500000a", None, None)).unwrap().id(), "0x500000a");
     }
 }

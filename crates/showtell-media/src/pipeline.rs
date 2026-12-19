@@ -70,15 +70,22 @@ pub fn library_dir() -> PathBuf {
 pub fn measure_timeline(s: &RecordingSession) -> Result<Timeline> {
     let mut spans = vec![];
     let mut off = 0u64;
+    let mut video_short_ms = 0;
     for seg in &s.segments {
-        let (v0, _) = ffmpeg::stream_span(&seg.files.video, "v:0")?
+        let (v0, v1) = ffmpeg::stream_span(&seg.files.video, "v:0")?
             .with_context(|| format!("{} has no video frames", seg.files.video.display()))?;
-        let v0 = (v0 * 1e6) as u64 + seg.files.pts_epoch_us;
+        let to_wall = |t: f64| (t * 1e6) as u64 + seg.files.pts_epoch_us;
+        let (v0, v1) = (to_wall(v0), to_wall(v1));
         let stop = seg.stop_wall_us.max(v0 + 1000);
+        // A frame lasts a frame interval past its pts, so only count a real gap.
+        let short = stop.saturating_sub(v1) / 1000;
+        if short > 1000 {
+            video_short_ms += short;
+        }
         spans.push((v0, stop, off));
         off += (stop - v0) / 1000;
     }
-    Ok(Timeline { spans })
+    Ok(Timeline { spans, video_short_ms })
 }
 
 /// Concatenate the segments, cutting the pauses, with every audio track
@@ -93,8 +100,11 @@ fn finalise_video(s: &RecordingSession, tl: &Timeline, out: &Path) -> Result<()>
     for (i, (seg, &(v0, stop, _))) in s.segments.iter().zip(&tl.spans).enumerate() {
         args.extend(["-i".into(), seg.files.video.to_string_lossy().into_owned()]);
         let d = (stop - v0) as f64 / 1e6;
+        // Holding the last frame for the whole segment keeps the video as long
+        // as the narration when the video ended early.
         graph += &format!(
-            "[{i}:v:0]setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=2,fps={fps},trim=end={d:.3},setpts=PTS-STARTPTS[v{i}];",
+            "[{i}:v:0]setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration={hold:.3},fps={fps},trim=end={d:.3},setpts=PTS-STARTPTS[v{i}];",
+            hold = d + 1.0,
             fps = s.cfg.fps
         );
         concat_in += &format!("[v{i}]");
@@ -418,6 +428,11 @@ pub fn process(
     p.duration_ms = tl.duration_ms();
     let size = std::fs::metadata(dir.join("video.nosubs.mp4")).map(|m| m.len()).unwrap_or(0);
     p.steps[0].detail = format!("video.mp4 · {} MB", size / 1_000_000);
+    if tl.video_short_ms > 0 {
+        let short = format!("{:.1} s", tl.video_short_ms as f64 / 1000.0);
+        eprintln!("showtell: warning: the video ended {short} before the recording stopped; its last frame is held for the rest");
+        p.steps[0].detail += &format!(" · video ended {short} early, last frame held");
+    }
 
     let tracks = step!(1, (|| {
         let engine = engine()?;
