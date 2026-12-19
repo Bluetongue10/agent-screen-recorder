@@ -1,14 +1,14 @@
 use crate::state::*;
-use agentrec_core::{Mode, SourceKind};
-use agentrec_media::capture::{self, tail_raw, wall_us, Backend, Capture, CaptureConfig, FfmpegCapture, SegmentFiles};
-use agentrec_media::ffmpeg::rms_db;
-use agentrec_media::importer::{new_id, now_stamps};
-use agentrec_media::live::{self, LiveSource};
-use agentrec_media::pipeline::{self, library_dir};
-use agentrec_media::recorder::{is_capturing, next, Input, Phase};
-use agentrec_media::session::{RecordingSession, WallAnnotation};
-use agentrec_media::sources::{self, ResolvedTarget, SourceSelection};
-use agentrec_media::transcribe::Engine;
+use showtell_core::{Mode, SourceKind};
+use showtell_media::capture::{self, tail_raw, wall_us, Backend, Capture, CaptureConfig, FfmpegCapture, SegmentFiles};
+use showtell_media::ffmpeg::rms_db;
+use showtell_media::importer::{new_id, now_stamps};
+use showtell_media::live::{self, LiveSource};
+use showtell_media::pipeline::{self, library_dir};
+use showtell_media::recorder::{is_capturing, next, Input, Phase};
+use showtell_media::session::{RecordingSession, WallAnnotation};
+use showtell_media::sources::{self, ResolvedTarget, SourceSelection};
+use showtell_media::transcribe::Engine;
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -60,7 +60,7 @@ pub fn show_panel(app: &AppHandle) {
 /// Logical `[x, y, width, height]` of the monitor hosting `selection` (or the main monitor).
 fn host_monitor_bounds(selection: &SourceSelection) -> [i32; 4] {
     if let Ok(discovered) = sources::discover() {
-        let env_display = std::env::var("AGENTREC_DISPLAY").ok();
+        let env_display = std::env::var("SHOWTELL_DISPLAY").ok();
         if let Ok(res) = sources::resolve_source(&discovered, selection, env_display.as_deref()) {
             match res.target {
                 ResolvedTarget::Display(d) => return [d.x, d.y, d.width as i32, d.height as i32],
@@ -104,7 +104,7 @@ fn ensure_capsule(app: &AppHandle, mon: [i32; 4]) {
     let x = mx as f64 + ((mw as f64 - 760.0) / 2.0).max(0.0);
     let y = my as f64 + 16.0;
     let capsule = WebviewWindowBuilder::new(app, "capsule", WebviewUrl::App("capsule.html".into()))
-        .title("agentrec capsule")
+        .title("showtell capsule")
         .inner_size(760.0, 64.0)
         .min_inner_size(760.0, 64.0)
         .max_inner_size(760.0, 64.0)
@@ -131,7 +131,7 @@ fn ensure_overlay(app: &AppHandle, layout: &str, mon: [i32; 4]) {
         ("overlay.html", 360.0, (mh as f64 - 140.0).max(200.0), mx as f64 + mw as f64 - 376.0, my as f64 + 96.0)
     };
     let overlay = WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App(url.into()))
-        .title("agentrec transcript")
+        .title("showtell transcript")
         .inner_size(w, h)
         .min_inner_size(w, h)
         .max_inner_size(w, h)
@@ -226,7 +226,7 @@ fn start_countdown(app: &AppHandle, c: &mut Core) -> Result<()> {
     c.source_fallback = None;
     let mon = host_monitor_bounds(&c.settings.source);
     if let Ok(discovered) = sources::discover() {
-        let env_display = std::env::var("AGENTREC_DISPLAY").ok();
+        let env_display = std::env::var("SHOWTELL_DISPLAY").ok();
         if let Ok(res) = sources::resolve_source(&discovered, &c.settings.source, env_display.as_deref()) {
             c.active_source_name = Some(res.target.name());
         }
@@ -369,7 +369,7 @@ fn stop_segment(rec: &mut Recording) -> Result<()> {
     rec.capture.stop_segment()?;
     if let Some((files, spawn)) = rec.current.take() {
         rec.done_ms += stop.saturating_sub(spawn) / 1000;
-        rec.session.segments.push(agentrec_media::session::SegmentRecord { files, spawn_wall_us: spawn, stop_wall_us: stop });
+        rec.session.segments.push(showtell_media::session::SegmentRecord { files, spawn_wall_us: spawn, stop_wall_us: stop });
     }
     rec.live_src.lock().unwrap().paused = true;
     rec.session.save()
@@ -386,7 +386,7 @@ fn resume(c: &mut Core) -> Result<()> {
 }
 
 /// X11 freezes the screen and draws on a still grabbed from the recorded source,
-/// which is burned into the video. ScreenCaptureKit leaves agentrec out of the
+/// which is burned into the video. ScreenCaptureKit leaves showtell out of the
 /// video, so the draw surface is a transparent window aligned to the recorded
 /// display or window. Both canvases are sized in video pixels, so annotations
 /// land in video pixels at every resolution and on Retina.
@@ -410,20 +410,20 @@ fn open_draw(app: &AppHandle, c: &mut Core) -> Result<()> {
             let size_str = format!("{sw}x{sh}");
             if d.source_kind == SourceKind::Window {
                 if let Some(wid) = d.source_id.as_deref() {
-                    agentrec_media::ffmpeg::run(&[
+                    showtell_media::ffmpeg::run(&[
                         "-f", "x11grab", "-window_id", wid, "-video_size", &size_str, "-i", &d.display,
                         "-frames:v", "1", "-update", "1", &shot_str,
                     ])?;
                 } else {
                     let inp = format!("{}+{},{}", d.display, bx.max(0), by.max(0));
-                    agentrec_media::ffmpeg::run(&[
+                    showtell_media::ffmpeg::run(&[
                         "-f", "x11grab", "-video_size", &size_str, "-i", &inp,
                         "-frames:v", "1", "-update", "1", &shot_str,
                     ])?;
                 }
             } else {
                 let inp = format!("{}+{},{}", d.display, bx.max(0), by.max(0));
-                agentrec_media::ffmpeg::run(&[
+                showtell_media::ffmpeg::run(&[
                     "-f", "x11grab", "-video_size", &size_str, "-i", &inp,
                     "-frames:v", "1", "-update", "1", &shot_str,
                 ])?;
@@ -450,7 +450,7 @@ fn open_draw(app: &AppHandle, c: &mut Core) -> Result<()> {
         }
     };
     let w = builder
-        .title("agentrec draw")
+        .title("showtell draw")
         .position(bx as f64, by as f64)
         .decorations(false)
         .resizable(false)
@@ -621,7 +621,7 @@ fn spawn_processing(app: &AppHandle, c: &mut Core, session: RecordingSession) {
     c.processing = Some(progress);
     let app = app.clone();
     std::thread::spawn(move || {
-        let dir = library_dir().join(agentrec_core::bundle::bundle_dir_name(&session.local_stamp, &session.title));
+        let dir = library_dir().join(showtell_core::bundle::bundle_dir_name(&session.local_stamp, &session.title));
         let app2 = app.clone();
         let res = pipeline::process(&engine, &session, &dir, move |p| {
             core(&app2).lock().unwrap().processing = Some(p.clone());

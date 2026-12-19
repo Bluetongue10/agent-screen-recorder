@@ -1,16 +1,16 @@
-# agentrec product spec and control panel
+# showtell product spec and control panel
 
 16 Dec 2026, updated 17 Dec 2026 with Kaito's notification and integration requirements. Branch `spec/control-panel-meetings`, based on `plan/initial` at f5434d1. This is a spec plus mockups, with no app code. `PLAN.md` holds the research and architecture. This spec decides what the product does, what it looks like, and what the first build contains. Where the two disagree, this spec wins. [Where this spec changes PLAN.md](#where-this-spec-changes-planmd) lists the differences.
 
 ## Summary
 
-- agentrec records the screen with your voice, and in Meeting mode with the call audio too. You can draw on the screen while it records. When you stop, it writes a folder that coding agents read: video, a transcript with word times and speakers, your drawings and marks as data, key frames, captions, and a README.
-- Meetings are a first-class mode. Meeting mode records the mic and the system audio as separate tracks. It shows a live transcript on screen, labelled YOU and CALL. After the call, you can attach the meeting app's own transcript (Zoom, Teams, VTT, SRT, timestamped text). agentrec aligns that transcript to the recording and uses its speaker names.
+- showtell records the screen with your voice, and in Meeting mode with the call audio too. You can draw on the screen while it records. When you stop, it writes a folder that coding agents read: video, a transcript with word times and speakers, your drawings and marks as data, key frames, captions, and a README.
+- Meetings are a first-class mode. Meeting mode records the mic and the system audio as separate tracks. It shows a live transcript on screen, labelled YOU and CALL. After the call, you can attach the meeting app's own transcript (Zoom, Teams, VTT, SRT, timestamped text). showtell aligns that transcript to the recording and uses its speaker names.
 - The control panel is one light window. It holds setup, the library, processing and review. While you record, a dark capsule floats on screen with the timer and controls. The drawing toolbar and the transcript overlay float beside it.
 - Global shortcuts use one chord per OS plus a letter. The chord is `⌥⇧` on macOS and `Ctrl+Alt+Shift` on Windows and Linux. Space starts and stops a recording. D toggles draw mode, P pauses, M marks a moment, T toggles the transcript overlay, and A shows the panel.
 - When processing finishes, a native OS notification says the transcript is ready. It offers Open review, Copy for agent and Send to the user's chosen app. If processing fails, the notification says so and offers Retry. An in-app toast covers systems where notifications are off or unavailable.
-- The user picks which LLM apps agentrec integrates with: Claude Code, Codex, Cursor, Claude Desktop, ChatGPT desktop, Gemini CLI, Antigravity, any MCP client, or clipboard only. The choice sets the default target for Copy for agent and the notification, and decides which MCP and skill installers run.
-- `agentrec mcp` is a local stdio MCP server with read-only tools over the library: list, fetch, transcript ranges, annotations, frames near a time, search. The CLI gets matching scriptable commands with `--json`, a `watch` stream, and `agentrec integrate <app>`. Nothing listens on a network port and nothing is uploaded.
+- The user picks which LLM apps showtell integrates with: Claude Code, Codex, Cursor, Claude Desktop, ChatGPT desktop, Gemini CLI, Antigravity, any MCP client, or clipboard only. The choice sets the default target for Copy for agent and the notification, and decides which MCP and skill installers run.
+- `showtell mcp` is a local stdio MCP server with read-only tools over the library: list, fetch, transcript ranges, annotations, frames near a time, search. The CLI gets matching scriptable commands with `--json`, a `watch` stream, and `showtell integrate <app>`. Nothing listens on a network port and nothing is uploaded.
 - The first reviewable build targets Linux X11, because that is the machine the owner tests on. It records with ffmpeg, draws with freeze-and-mark (this desktop has no compositor), and transcribes on CPU. It also imports transcripts and has the full review and "copy for agent" flow.
 - The look is a light Treg base (off-white dot grid, Geist Pixel headlines, mono labels, mint glow, black terminal panel) with Jev chrome (black title bars, bevelled retro dialogs, dithered magenta and cyan clouds). The app mark is `design/refs/jt-1.svg`.
 
@@ -42,7 +42,7 @@ This spec reads the request as five capabilities:
 Assumptions:
 
 - "etc." covers other long talks, such as interviews, lectures and demos. They use Meeting mode, and there is no separate mode for them.
-- The user is allowed to record the call. agentrec shows a recording capsule, and the first meeting recording shows a one-time reminder to tell the other people. agentrec never joins or announces itself in a call.
+- The user is allowed to record the call. showtell shows a recording capsule, and the first meeting recording shows a one-time reminder to tell the other people. showtell never joins or announces itself in a call.
 - Headphones give the cleanest result. Without them, the mic hears the call too, and a dedupe pass removes the echoed words.
 - Live text is a draft. The transcript written after stop replaces it.
 - On-device speaker separation within the call audio (diarization) is not in v1. Remote speakers are CALL until an import names them.
@@ -80,7 +80,7 @@ The importers in v1 handle these formats:
 - **WebVTT.** A speaker comes from a `<v Name>` voice tag (Teams) or a leading `Name: ` (Zoom).
 - **SRT.** A speaker comes from a leading `Name: ` when the cue has one.
 - **Timestamped text.** Lines like `[00:12:03] Name: text` or `Name  00:12:03` followed by text, as in Otter and Meet exports. When timestamps are sparse, alignment leans on on-device words.
-- **agentrec `transcript.json`**, so bundles round-trip.
+- **showtell `transcript.json`**, so bundles round-trip.
 
 An unknown format fails with a message that quotes the first three lines of the file.
 
@@ -112,12 +112,12 @@ Meeting mode is not a separate state. It is a setting that holds through Recordi
 The setup area is a diagram, borrowed from Treg's hero. Inputs sit on the left, the record mark in the centre, and the bundle the agent will read on the right, with thin lines joining them. The inputs are:
 
 - **Mode.** Walkthrough is screen, mic and drawing, transcribed after stop. Meeting is screen, mic and system audio, with a live overlay and speakers.
-- **Screen.** Display, Window or Region. macOS and Wayland use the system picker. X11 and Windows use agentrec's own picker. The card shows a thumbnail, the resolution, 30 fps and a cursor toggle.
+- **Screen.** Display, Window or Region. macOS and Wayland use the system picker. X11 and Windows use showtell's own picker. The card shows a thumbnail, the resolution, 30 fps and a cursor toggle.
 - **Microphone.** Device menu and a live level meter.
 - **System audio.** A toggle and a level meter. It is off in Walkthrough and on in Meeting, and you can change it in either mode.
 - **Transcript.** Engine and model, language (auto by default), the live toggle, and "Import video or transcript…".
 
-The Library lists bundles in `~/Recordings/agentrec`, newest first, each with a thumbnail, title, mode and duration. The record button sits under the mark, with the shortcut shown in keycaps. A shortcut bar along the bottom lists every global key.
+The Library lists bundles in `~/Recordings/showtell`, newest first, each with a thumbnail, title, mode and duration. The record button sits under the mark, with the shortcut shown in keycaps. A shortcut bar along the bottom lists every global key.
 
 ### Recording and draw mode
 
@@ -188,11 +188,11 @@ Times are ms into video.mp4. Coordinates are pixels in the frame images.
 <task line>
 ```
 
-The target chip chooses the clipboard form, which the [integrations registry](#llm-app-integrations) defines per app. Claude Code gets `claude "<prompt>"` and Codex gets `codex "<prompt>"`, each ready to paste into a terminal in the user's repo. Chat apps get the prompt text. Apps that cannot read local files, such as ChatGPT desktop, get the README text itself. When the target has the agentrec MCP server installed, the prompt names the recording id and the `get_recording` tool instead of a path. A toast confirms the copy. The clipboard never holds media.
+The target chip chooses the clipboard form, which the [integrations registry](#llm-app-integrations) defines per app. Claude Code gets `claude "<prompt>"` and Codex gets `codex "<prompt>"`, each ready to paste into a terminal in the user's repo. Chat apps get the prompt text. Apps that cannot read local files, such as ChatGPT desktop, get the README text itself. When the target has the showtell MCP server installed, the prompt names the recording id and the `get_recording` tool instead of a path. A toast confirms the copy. The clipboard never holds media.
 
 ### Transcript-ready notification
 
-When a recording leaves Processing, agentrec tells the user. This covers Meeting, Walkthrough and Import. The notification id is the bundle id, so a retry replaces the earlier notification instead of stacking a second one.
+When a recording leaves Processing, showtell tells the user. This covers Meeting, Walkthrough and Import. The notification id is the bundle id, so a retry replaces the earlier notification instead of stacking a second one.
 
 | Event | Title | Body | Actions |
 |---|---|---|---|
@@ -200,7 +200,7 @@ When a recording leaves Processing, agentrec tells the user. This covers Meeting
 | A processing step failed | Processing failed at `<step>` | `<title> · the recording is saved` | **Retry** (also the click action), **Open** |
 
 - **Copy for agent** copies the default target's clipboard form, exactly as the Review button does.
-- **Send to** does the same copy, then brings that app to the front: `open -b` on macOS, the app's executable or AUMID on Windows, and its `.desktop` file through `gtk-launch` on Linux. For a CLI app, it opens nothing and the toast says "Paste in a terminal in your repo". agentrec never types into another app.
+- **Send to** does the same copy, then brings that app to the front: `open -b` on macOS, the app's executable or AUMID on Windows, and its `.desktop` file through `gtk-launch` on Linux. For a CLI app, it opens nothing and the toast says "Paste in a terminal in your repo". showtell never types into another app.
 - **Retry** resumes from the failed step, because the raw capture is kept. A failure never writes `manifest.json`, so agents and the MCP server never see a half-written bundle. The Library shows the recording as "needs retry".
 - Cancelled recordings send nothing.
 
@@ -209,10 +209,10 @@ Each OS gets its own native backend:
 | OS | Backend | Action buttons | Needs |
 |---|---|---|---|
 | macOS | `UNUserNotificationCenter` with a category for each event, through the `objc2` bindings | Yes | A signed `.app` bundle with a bundle id. Permission is requested in onboarding. Unsigned `cargo run` builds fall back to the toast |
-| Windows | A WinRT toast through `ToastNotificationManager`. Buttons activate `agentrec://` URLs | Yes | An AppUserModelID registered by the installer's Start menu shortcut. Dev builds without it fall back to the toast |
+| Windows | A WinRT toast through `ToastNotificationManager`. Buttons activate `showtell://` URLs | Yes | An AppUserModelID registered by the installer's Start menu shortcut. Dev builds without it fall back to the toast |
 | Linux | `org.freedesktop.Notifications` over D-Bus through the `notify-rust` crate | Only when the server lists the `actions` capability. Otherwise only the click action is offered | A notification server, such as GNOME Shell, KDE Plasma, `xfce4-notifyd`, `dunst` or `mako` |
 
-**The in-app fallback.** agentrec uses the in-app toast and a dot on the tray icon in these cases: the OS has no notification server, the user denied permission, the OS call fails, or the panel is focused and already showing that recording. The tray menu also gains a "Transcript ready" item with the recording's title. This machine has `libnotify4` but no notification server, so it gets the fallback until `xfce4-notifyd` is installed.
+**The in-app fallback.** showtell uses the in-app toast and a dot on the tray icon in these cases: the OS has no notification server, the user denied permission, the OS call fails, or the panel is focused and already showing that recording. The tray menu also gains a "Transcript ready" item with the recording's title. This machine has `libnotify4` but no notification server, so it gets the fallback until `xfce4-notifyd` is installed.
 
 **Settings › Notifications** has these controls:
 
@@ -220,7 +220,7 @@ Each OS gets its own native backend:
 - Show the title in notifications, on by default. Turn it off and the body becomes "Recording ready", so a title never shows on a lock screen.
 - Failure notifications follow the same switch. They are never sent when the switch is off, but the toast and the tray dot still appear.
 
-Every ready or failed event also goes to `agentrec watch`, so scripts get the same signal as the user.
+Every ready or failed event also goes to `showtell watch`, so scripts get the same signal as the user.
 
 ## LLM app integrations
 
@@ -233,16 +233,16 @@ Kaito asked on 17 Dec 2026 at 7:40 AM that the user can "choose which llm app to
 - **First run.** After permissions, onboarding shows the integrations grid. Detected apps are ticked, and the user picks a default target. Skip leaves clipboard only.
 - **Settings › Integrations.** The same grid at any time. **Preview changes** shows each file or command the installer would touch, as a diff. **Apply** runs the installers for every ticked app.
 
-Each app card shows whether the app was detected, what agentrec installs there, and the clipboard form. Detection checks a binary on `PATH`, an app bundle or install folder, and the app's config folder. Detection only decides the starting tick. A user can tick an app agentrec did not detect.
+Each app card shows whether the app was detected, what showtell installs there, and the clipboard form. Detection checks a binary on `PATH`, an app bundle or install folder, and the app's config folder. Detection only decides the starting tick. A user can tick an app showtell did not detect.
 
-The choice is stored in `~/.config/agentrec/settings.json`, or the OS equivalent:
+The choice is stored in `~/.config/showtell/settings.json`, or the OS equivalent:
 
 ```json
 {
 	"integrations": {
 		"enabled": ["claude-code", "codex", "cursor"],
 		"default_target": "claude-code",
-		"installed": { "claude-code": { "mcp": "user", "skill": "~/.claude/skills/agentrec/SKILL.md", "at": "2026-12-17T08:02:11Z" } }
+		"installed": { "claude-code": { "mcp": "user", "skill": "~/.claude/skills/showtell/SKILL.md", "at": "2026-12-17T08:02:11Z" } }
 	},
 	"notifications": { "when": "all", "show_title": true }
 }
@@ -250,37 +250,37 @@ The choice is stored in `~/.config/agentrec/settings.json`, or the OS equivalent
 
 ### What integration means for each app
 
-One registry in `agentrec-core` describes every app: its id, how to detect it, its MCP installer, its instruction file, and its clipboard form. The settings grid, `agentrec integrate`, Copy for agent and the notification's Send action all read it. Adding an app means adding one registry entry.
+One registry in `showtell-core` describes every app: its id, how to detect it, its MCP installer, its instruction file, and its clipboard form. The settings grid, `showtell integrate`, Copy for agent and the notification's Send action all read it. Adding an app means adding one registry entry.
 
 | App | MCP entry | Skill or rules file | Clipboard form |
 |---|---|---|---|
-| Claude Code | `claude mcp add -s user agentrec -- <abs>/agentrec mcp` | `~/.claude/skills/agentrec/SKILL.md` | `claude "<prompt>"` |
-| Codex | `codex mcp add agentrec -- <abs>/agentrec mcp`, which writes `~/.codex/config.toml` | `~/.codex/skills/agentrec/SKILL.md` | `codex "<prompt>"`, adding `-i` for up to 4 key frames |
-| Cursor (renamed Grok Build on 2026-11-30, per PLAN.md) | `mcpServers.agentrec` in `~/.cursor/mcp.json` | `.cursor/rules/agentrec.mdc` in a repo, only with `--project <dir>` | Prompt text |
-| Claude Desktop | `mcpServers.agentrec` in `claude_desktop_config.json`, under `~/Library/Application Support/Claude/` or `%APPDATA%\Claude\` | None | Prompt text. Not offered on Linux, which has no official build |
-| ChatGPT desktop | None. Its connectors take remote servers, and agentrec does not open a network port | None | The README text inline, then Reveal frames so the user can attach images |
-| Gemini CLI | `mcpServers.agentrec` in `~/.gemini/settings.json` | A marked block in `~/.gemini/GEMINI.md` | `gemini -i "<prompt>"` |
+| Claude Code | `claude mcp add -s user showtell -- <abs>/showtell mcp` | `~/.claude/skills/showtell/SKILL.md` | `claude "<prompt>"` |
+| Codex | `codex mcp add showtell -- <abs>/showtell mcp`, which writes `~/.codex/config.toml` | `~/.codex/skills/showtell/SKILL.md` | `codex "<prompt>"`, adding `-i` for up to 4 key frames |
+| Cursor (renamed Grok Build on 2026-11-30, per PLAN.md) | `mcpServers.showtell` in `~/.cursor/mcp.json` | `.cursor/rules/showtell.mdc` in a repo, only with `--project <dir>` | Prompt text |
+| Claude Desktop | `mcpServers.showtell` in `claude_desktop_config.json`, under `~/Library/Application Support/Claude/` or `%APPDATA%\Claude\` | None | Prompt text. Not offered on Linux, which has no official build |
+| ChatGPT desktop | None. Its connectors take remote servers, and showtell does not open a network port | None | The README text inline, then Reveal frames so the user can attach images |
+| Gemini CLI | `mcpServers.showtell` in `~/.gemini/settings.json` | A marked block in `~/.gemini/GEMINI.md` | `gemini -i "<prompt>"` |
 | Antigravity | Its MCP config file. The path is confirmed on a real install before the writer is enabled | None | Prompt text |
 | Any MCP client | Prints the stdio command and a `{"mcpServers": {...}}` snippet to copy | None | Prompt text |
 | Clipboard only | None | None | Prompt text with absolute paths |
 
 The Claude Code and Codex commands were checked against `claude mcp add --help` (Claude Code 2.1.325) and `codex mcp add --help` (codex-cli 0.177.4) on this machine. The other paths come from memory, because web search was not available for this update. B12 confirms each one on a real install. Until an app's path is confirmed, its installer prints the snippet and does not write the file.
 
-The skill file and the marked rules blocks all carry the same short text. It tells the agent that agentrec recordings exist, to call `latest_recording` or `search_transcripts` when the user mentions a recording or meeting, and to read `README.md` first when it gets a path. Without MCP, the text points at `agentrec latest --json`.
+The skill file and the marked rules blocks all carry the same short text. It tells the agent that showtell recordings exist, to call `latest_recording` or `search_transcripts` when the user mentions a recording or meeting, and to read `README.md` first when it gets a path. Without MCP, the text points at `showtell latest --json`.
 
 ### Installer rules
 
-- **Idempotent.** Running an installer twice gives the same file. It adds or updates only the `agentrec` entry and keeps every other key, comment and server. Marked text blocks sit between `<!-- agentrec:begin -->` and `<!-- agentrec:end -->`.
-- **Safe.** The first write backs the file up to `<file>.agentrec-backup`. Writes are atomic, through a temp file and a rename. A file that does not parse is left alone, and the installer reports it.
-- **Reversible.** `agentrec integrate <app> --remove` deletes only agentrec's entry and block.
+- **Idempotent.** Running an installer twice gives the same file. It adds or updates only the `showtell` entry and keeps every other key, comment and server. Marked text blocks sit between `<!-- showtell:begin -->` and `<!-- showtell:end -->`.
+- **Safe.** The first write backs the file up to `<file>.showtell-backup`. Writes are atomic, through a temp file and a rename. A file that does not parse is left alone, and the installer reports it.
+- **Reversible.** `showtell integrate <app> --remove` deletes only showtell's entry and block.
 - **The app's own CLI wins.** When an app ships an `mcp add` command (Claude Code, Codex, Gemini CLI), the installer calls it. Otherwise it edits the file.
-- **Absolute paths.** Config entries name the absolute path of the installed `agentrec` binary, so they work without `PATH`.
+- **Absolute paths.** Config entries name the absolute path of the installed `showtell` binary, so they work without `PATH`.
 
 ## MCP server and CLI
 
 ### MCP server
 
-`agentrec mcp` speaks MCP over stdio. Each client starts its own copy, which reads the library and exits with the client. It uses the official Rust SDK (`rmcp`). It never opens a socket, never writes to a bundle, and only lists complete bundles, meaning those with a `manifest.json`. Recording ids are the manifest `id`. Every tool also accepts a folder name, a path, or `latest`.
+`showtell mcp` speaks MCP over stdio. Each client starts its own copy, which reads the library and exits with the client. It uses the official Rust SDK (`rmcp`). It never opens a socket, never writes to a bundle, and only lists complete bundles, meaning those with a `manifest.json`. Recording ids are the manifest `id`. Every tool also accepts a folder name, a path, or `latest`.
 
 | Tool | Input | Returns |
 |---|---|---|
@@ -293,9 +293,9 @@ The skill file and the marked rules blocks all carry the same short text. It tel
 | `get_frames_near` | `id`, `t_ms`, `window_ms` (5000), `limit` (4) | Up to `limit` frames as image content |
 | `search_transcripts` | `query`, `speakers[]`, `since`, `limit` (20) | Hits: `id`, `title`, `t_ms`, `speaker`, `text` |
 
-A `t_ms` that falls between key frames returns the nearest key frame. When no key frame is within 2 s, the tool extracts the exact frame from `video.mp4` into the bundle's `.cache/`. Search scans the transcripts in order. If a library grows big enough for a scan to take over a second, the next step is an index in `~/.cache/agentrec/`.
+A `t_ms` that falls between key frames returns the nearest key frame. When no key frame is within 2 s, the tool extracts the exact frame from `video.mp4` into the bundle's `.cache/`. Search scans the transcripts in order. If a library grows big enough for a scan to take over a second, the next step is an index in `~/.cache/showtell/`.
 
-Resources expose bundle files as `agentrec://recordings/{id}/{file}`, for `manifest.json`, `README.md`, `transcript.json`, `captions.vtt`, `contact-sheet.png` and `frames/{frame}.png`. `resources/list` returns the newest 50 recordings, and a resource template covers the rest. When a new bundle appears, the server sends `notifications/resources/list_changed`. Video and audio never go over MCP. Tools return their paths.
+Resources expose bundle files as `showtell://recordings/{id}/{file}`, for `manifest.json`, `README.md`, `transcript.json`, `captions.vtt`, `contact-sheet.png` and `frames/{frame}.png`. `resources/list` returns the newest 50 recordings, and a resource template covers the rest. When a new bundle appears, the server sends `notifications/resources/list_changed`. Video and audio never go over MCP. Tools return their paths.
 
 ### CLI
 
@@ -303,32 +303,32 @@ The CLI and the MCP server call the same `Library` query module, so `--json` out
 
 | Command | Does |
 |---|---|
-| `agentrec list [--mode M] [--since 7d] [--limit N] [--json]` | Lists recordings, newest first |
-| `agentrec latest [--mode M] [--json \| --path]` | Shows the newest recording, or prints only its path |
-| `agentrec show <id> [--json]` | Prints README.md, or the manifest with `--json` |
-| `agentrec transcript <id> [--from T] [--to T] [--speaker S] [--format text\|json\|vtt\|srt]` | Prints a transcript slice |
-| `agentrec marks <id> [--kind K] [--json]` | Lists annotations and marks |
-| `agentrec frames <id> [--near T] [--window 5s] [--json]` | Prints frame paths, with times and annotations under `--json` |
-| `agentrec search <query> [--speaker S] [--json]` | Searches every transcript |
-| `agentrec export <id> --to <dir> [--zip] [--no-video] [--no-audio]` | Copies a bundle into a folder or a zip for the user to share by hand. It never uploads |
-| `agentrec watch [--json]` | Streams one line per event (`bundle_ready`, `processing_failed`, `bundle_removed`) until interrupted |
-| `agentrec integrate <app> [--dry-run] [--remove] [--project <dir>]`, or `agentrec integrate --list` | Runs one app's installer, or shows the status of every app |
-| `agentrec mcp` | Runs the MCP server on stdio |
+| `showtell list [--mode M] [--since 7d] [--limit N] [--json]` | Lists recordings, newest first |
+| `showtell latest [--mode M] [--json \| --path]` | Shows the newest recording, or prints only its path |
+| `showtell show <id> [--json]` | Prints README.md, or the manifest with `--json` |
+| `showtell transcript <id> [--from T] [--to T] [--speaker S] [--format text\|json\|vtt\|srt]` | Prints a transcript slice |
+| `showtell marks <id> [--kind K] [--json]` | Lists annotations and marks |
+| `showtell frames <id> [--near T] [--window 5s] [--json]` | Prints frame paths, with times and annotations under `--json` |
+| `showtell search <query> [--speaker S] [--json]` | Searches every transcript |
+| `showtell export <id> --to <dir> [--zip] [--no-video] [--no-audio]` | Copies a bundle into a folder or a zip for the user to share by hand. It never uploads |
+| `showtell watch [--json]` | Streams one line per event (`bundle_ready`, `processing_failed`, `bundle_removed`) until interrupted |
+| `showtell integrate <app> [--dry-run] [--remove] [--project <dir>]`, or `showtell integrate --list` | Runs one app's installer, or shows the status of every app |
+| `showtell mcp` | Runs the MCP server on stdio |
 
 These commands sit beside the existing `record`, `import`, `attach`, `validate`, and the control commands `toggle`, `draw`, `pause`, `mark`, `overlay` and `panel`. Here is a `watch --json` line:
 
 ```json
-{"event": "bundle_ready", "id": "01JFB6Q7Z8K3M2N4P5R6S7T8V9", "title": "Checkout sync with Priya and Sam", "mode": "meeting", "path": "/home/box/Recordings/agentrec/2026-12-16_2231_checkout-sync.agentrec", "at": "2026-12-16T12:58:40Z"}
+{"event": "bundle_ready", "id": "01JFB6Q7Z8K3M2N4P5R6S7T8V9", "title": "Checkout sync with Priya and Sam", "mode": "meeting", "path": "/home/box/Recordings/showtell/2026-12-16_2231_checkout-sync.showtell", "at": "2026-12-16T12:58:40Z"}
 ```
 
 `watch` gets bundle events from a filesystem watch on the library root. It gets failures from the running app over its local socket.
 
 ## Bundle additions for meetings
 
-The bundle stays `agentrec.bundle/v1`. Nothing has shipped, so meeting support goes into v1 directly instead of becoming v2.
+The bundle stays `showtell.bundle/v1`. Nothing has shipped, so meeting support goes into v1 directly instead of becoming v2.
 
 ```
-2026-12-16_2231_checkout-sync.agentrec/
+2026-12-16_2231_checkout-sync.showtell/
   manifest.json            written last; its presence means the bundle is complete
   README.md                adds a Who column to the timeline
   transcript.json          speakers and tracks added
@@ -358,13 +358,13 @@ These fields are new in `manifest.json`:
 }
 ```
 
-`mode` is `walkthrough`, `meeting` or `import`. `video.overlay` replaces PLAN's `video.ink` and covers every agentrec window on screen. Its value is `excluded` or `burned`. `mark` joins `ink`, `box`, `arrow` and `spotlight` as an annotation kind. Its `at` field is set only when the mark was placed with the pointer. `mark` is also a new key-frame reason.
+`mode` is `walkthrough`, `meeting` or `import`. `video.overlay` replaces PLAN's `video.ink` and covers every showtell window on screen. Its value is `excluded` or `burned`. `mark` joins `ink`, `box`, `arrow` and `spotlight` as an annotation kind. Its `at` field is set only when the mark was placed with the pointer. `mark` is also a new key-frame reason.
 
 `transcript.json` adds `speakers`, `tracks`, and `track` and `speaker` on segments and words:
 
 ```json
 {
-	"schema": "agentrec.transcript/v1",
+	"schema": "showtell.transcript/v1",
 	"language": "en",
 	"granularity": "word",
 	"speakers": [
@@ -409,9 +409,9 @@ These defaults rest on what each OS and its common apps already use:
 - On macOS, ⌘⇧ collides with app shortcuts and the ⌘⇧3, 4 and 5 screenshot keys. ⌃⌥ is the VoiceOver modifier. ⌥⇧ shadows only rarely typed characters such as Å.
 - On Windows and Linux, Ctrl+Shift collides with app shortcuts such as Ctrl+Shift+T and Ctrl+Shift+P. On many European Windows layouts, Ctrl+Alt is AltGr, so Ctrl+Alt plus a letter types a character.
 
-Registration depends on the OS. macOS uses `RegisterEventHotKey`, which needs no Input Monitoring permission. Windows uses `RegisterHotKey`. Linux on X11 uses `XGrabKey`. KDE and GNOME 48+ use the GlobalShortcuts portal, where the desktop asks the user to confirm. Other desktops bind a key to the CLI (`agentrec toggle`, `draw`, `pause`, `mark`, `overlay` or `panel`), which talks to the running app over a local socket. If a shortcut fails to register, the panel says which one and offers to change it.
+Registration depends on the OS. macOS uses `RegisterEventHotKey`, which needs no Input Monitoring permission. Windows uses `RegisterHotKey`. Linux on X11 uses `XGrabKey`. KDE and GNOME 48+ use the GlobalShortcuts portal, where the desktop asks the user to confirm. Other desktops bind a key to the CLI (`showtell toggle`, `draw`, `pause`, `mark`, `overlay` or `panel`), which talks to the running app over a local socket. If a shortcut fails to register, the panel says which one and offers to change it.
 
-A global shortcut only works while agentrec runs. To make the A chord launch the app from cold, onboarding turns on the macOS login item or Windows start at sign-in. On Linux it installs an autostart entry and, where there is no portal, a desktop keybinding that runs `agentrec panel`.
+A global shortcut only works while showtell runs. To make the A chord launch the app from cold, onboarding turns on the macOS login item or Windows start at sign-in. On Linux it installs an autostart entry and, where there is no portal, a desktop keybinding that runs `showtell panel`.
 
 ## Visual design system
 
@@ -437,7 +437,7 @@ A global shortcut only works while agentrec runs. To make the A chord launch the
 - Geist Mono is for labels (10.5 px, uppercase, 0.16em tracking), data, paths and the terminal panel.
 - The report uses Geist 600 at -0.045em tracking for its large headlines, which is the Jev headline treatment.
 
-**Chrome.** App windows have a 1 px ink border and a 30 px `ink-2` title bar with a mono caption such as `agentrec / review` and square window controls. System messages use the retro dialog, modelled on Jev's news box. It has a grey `#D7D7D2` body, a one-pixel bevel and a 3 px hard shadow. Cards are white with a 14 px radius, a hairline border and a soft shadow. The agent hand-off is Treg's terminal panel: `#050607` outside with an 18 px radius, `#17191C` inside, and a white copy button. Floating overlays are near-black at 94% opacity with a 14 px radius.
+**Chrome.** App windows have a 1 px ink border and a 30 px `ink-2` title bar with a mono caption such as `showtell / review` and square window controls. System messages use the retro dialog, modelled on Jev's news box. It has a grey `#D7D7D2` body, a one-pixel bevel and a 3 px hard shadow. Cards are white with a 14 px radius, a hairline border and a soft shadow. The agent hand-off is Treg's terminal panel: `#050607` outside with an 18 px radius, `#17191C` inside, and a white copy button. Floating overlays are near-black at 94% opacity with a 14 px radius.
 
 **Motifs.**
 
@@ -459,8 +459,8 @@ The target is Linux X11 on this machine, so the owner can review it in the morni
 
 **Layout.**
 
-- `crates/agentrec-core` holds the types, schema, validator, importers, alignment, README and captions writers, and the recorder state machine.
-- `crates/agentrec-cli` builds the `agentrec` binary.
+- `crates/showtell-core` holds the types, schema, validator, importers, alignment, README and captions writers, and the recorder state machine.
+- `crates/showtell-cli` builds the `showtell` binary.
 - `app/` is the Tauri 2 shell, with vanilla TypeScript and the CSS from `design/mockups/src/system.css`.
 - `fixtures/` holds the test data.
 - `scripts/` holds the run and test scripts.
@@ -474,8 +474,8 @@ The target is Linux X11 on this machine, so the owner can review it in the morni
 
 | # | Milestone | Check |
 |---|---|---|
-| B1 | Core types, JSON Schema generated from them, `agentrec validate`, README writer, two hand-made fixture bundles (walkthrough, meeting) | `cargo test` passes, and `agentrec validate` accepts both fixtures |
-| B2 | Importers (VTT with Zoom and Teams speakers, SRT, timestamped text), alignment, `captions.vtt`, `agentrec import <video> --transcript <file>`, `agentrec attach <bundle> <file>` | Golden tests per format. An import of a fixture video makes a bundle that validates. Alignment recovers a known 1.8 s offset within 100 ms |
+| B1 | Core types, JSON Schema generated from them, `showtell validate`, README writer, two hand-made fixture bundles (walkthrough, meeting) | `cargo test` passes, and `showtell validate` accepts both fixtures |
+| B2 | Importers (VTT with Zoom and Teams speakers, SRT, timestamped text), alignment, `captions.vtt`, `showtell import <video> --transcript <file>`, `showtell attach <bundle> <file>` | Golden tests per format. An import of a fixture video makes a bundle that validates. Alignment recovers a known 1.8 s offset within 100 ms |
 | B3 | Control panel matching mockups a and d: Idle, Library, Processing and Review against fixture bundles, and Copy for agent | Screenshots of the app on `:12` saved next to the mockup PNGs in `build-review/`. `xclip -o` shows the prompt after Copy |
 | B4 | Recording: screen, mic and system audio as separate tracks, Countdown, pause and resume, stop | A 20 s recording while a fixture plays into `speakers` gives a non-silent `system.wav`, and the video duration is within 100 ms of the wall clock minus pauses |
 | B5 | Final transcription, merge and dedupe, key frames, contact sheet, a full bundle shown in Review | Word error rate on the fixture speech is under 15%, and the bundle validates |
@@ -490,7 +490,7 @@ The target is Linux X11 on this machine, so the owner can review it in the morni
 - `fixtures/transcripts/` holds the matching Zoom VTT, Teams VTT, SRT and timestamped text, with a known offset.
 - `fixtures/audio/narration.wav` is the narration sample.
 - `scripts/play-fixture-call.sh` plays the call into `speakers`.
-- `AGENTREC_FAKE_MIC=<wav>` makes the recorder read a file instead of the mic, because this machine's mic is a null source.
+- `SHOWTELL_FAKE_MIC=<wav>` makes the recorder read a file instead of the mic, because this machine's mic is a null source.
 
 **Out of the overnight build.** macOS and Windows capture, overlays and hotkeys (the core and CLI compile there). Native PipeWire capture, layer-shell and Wayland portals. Signing and installers. Diarization, burned-in captions, trim and redaction. Meeting auto-detection. Settings beyond the shortcut and overlay-layout choices.
 
@@ -501,9 +501,9 @@ This increment adds Kaito's 17 Dec requirements on top of B1 to B9. The CLI comm
 | # | Milestone | Check |
 |---|---|---|
 | B10 | The `Library` query module, and the CLI read commands `list`, `latest`, `show`, `transcript`, `marks`, `frames`, `search` and `export`, each with `--json` | Golden `--json` output on the two fixture bundles. A JSON Schema for each output, generated from the Rust types |
-| B11 | `agentrec mcp`, with all eight tools and the resources | An MCP client test lists tools, calls each one on the fixtures, and gets a frame back as image content. Claude Code on this machine answers "what did I mark at 23:12?" through the server |
-| B12 | The integrations registry, `agentrec integrate` for every app, the first-run step and Settings › Integrations (mockup f) | Run twice, each installer leaves byte-identical files. `--remove` restores the backup. The Claude Code and Codex installers run here against a scratch `HOME`. Each other app's path is marked confirmed or unconfirmed in `BUILD-NOTES.md` |
-| B13 | Notifications on all three OSes, the toast and tray fallback, Settings › Notifications, and `agentrec watch` | Here, with `xfce4-notifyd` running, a finished fixture recording shows "Transcript ready" with three actions. Without it, the toast and tray dot appear. A forced transcription failure shows "Processing failed at Transcribe", and Retry produces the bundle |
+| B11 | `showtell mcp`, with all eight tools and the resources | An MCP client test lists tools, calls each one on the fixtures, and gets a frame back as image content. Claude Code on this machine answers "what did I mark at 23:12?" through the server |
+| B12 | The integrations registry, `showtell integrate` for every app, the first-run step and Settings › Integrations (mockup f) | Run twice, each installer leaves byte-identical files. `--remove` restores the backup. The Claude Code and Codex installers run here against a scratch `HOME`. Each other app's path is marked confirmed or unconfirmed in `BUILD-NOTES.md` |
+| B13 | Notifications on all three OSes, the toast and tray fallback, Settings › Notifications, and `showtell watch` | Here, with `xfce4-notifyd` running, a finished fixture recording shows "Transcript ready" with three actions. Without it, the toast and tray dot appear. A forced transcription failure shows "Processing failed at Transcribe", and Retry produces the bundle |
 | B14 | Copy for agent and Send to, driven by the registry | `xclip -o` matches the clipboard form for each enabled app |
 
 ### Run and test it on this Linux machine
@@ -524,27 +524,27 @@ Test the build:
 1. Open this machine's desktop in noVNC, then open a terminal from the XFCE panel.
 2. Open `BUILD-NOTES.md` in the build's checkout. It names the path and the branch.
 3. Run `./scripts/run-linux.sh`. It builds on first run, then opens the control panel on `:12`.
-4. **Walkthrough.** Start with the Space chord or the button. Within the first seconds, press the D chord, draw a box and an arrow, and press Esc. Speak if you have a mic, or set `AGENTREC_FAKE_MIC=fixtures/audio/narration.wav` before step 3. Stop with the Space chord.
+4. **Walkthrough.** Start with the Space chord or the button. Within the first seconds, press the D chord, draw a box and an arrow, and press Esc. Speak if you have a mic, or set `SHOWTELL_FAKE_MIC=fixtures/audio/narration.wav` before step 3. Stop with the Space chord.
 5. Check that Review shows the transcript, both marks on the timeline and in the frames, and a key frame with the box.
 6. **Meeting.** Pick Meeting, start, and run `./scripts/play-fixture-call.sh` in a second terminal. Expect lines in the overlay within a few seconds. Press the M chord once, then stop.
 7. In Review, use Attach transcript… with `fixtures/transcripts/call-2spk.zoom.vtt`. CALL turns into two names, and the header shows the offset.
 8. Use Copy for agent with Claude Code, then paste the command into a terminal in any repo. Ask "what did I mark, and when?" Expect the mark's time and the words around it.
-9. Run `agentrec validate ~/Recordings/agentrec/<newest>` and expect it to pass.
-10. Run `agentrec import fixtures/video/demo.mp4 --transcript fixtures/transcripts/demo.srt` and open the result in Review.
+9. Run `showtell validate ~/Recordings/showtell/<newest>` and expect it to pass.
+10. Run `showtell import fixtures/video/demo.mp4 --transcript fixtures/transcripts/demo.srt` and open the result in Review.
 
 To test the next increment (B10 to B14) here:
 
 1. Install a notification server and the test tool once with `sudo apt-get install -y xfce4-notifyd libnotify-bin`. Check it with `notify-send test`.
-2. Run `agentrec list --json` and `agentrec transcript latest --from 23:00 --to 23:30 --speaker priya`.
-3. Run `agentrec integrate --list`, then `agentrec integrate claude-code --dry-run`. This is a shared machine with real Claude Code and Codex configs, so apply with `HOME=$(mktemp -d)` first, or use `--remove` afterwards.
-4. Start `agentrec watch --json` in one terminal, finish a recording, and expect a notification and a `bundle_ready` line.
-5. In Claude Code with the server installed, ask "list my agentrec recordings" and "show the frames near 23:12 in the latest one".
+2. Run `showtell list --json` and `showtell transcript latest --from 23:00 --to 23:30 --speaker priya`.
+3. Run `showtell integrate --list`, then `showtell integrate claude-code --dry-run`. This is a shared machine with real Claude Code and Codex configs, so apply with `HOME=$(mktemp -d)` first, or use `--remove` afterwards.
+4. Start `showtell watch --json` in one terminal, finish a recording, and expect a notification and a `bundle_ready` line.
+5. In Claude Code with the server installed, ask "list my showtell recordings" and "show the frames near 23:12 in the latest one".
 
 What will look different here than on a normal desktop:
 
 - Draw mode freezes the screen, because xfwm4 runs without a compositor.
 - The capsule and overlay appear in the video, because X11 capture records the whole screen.
-- noVNC may swallow some chords. If a chord does nothing, use the capsule buttons or `agentrec toggle`.
+- noVNC may swallow some chords. If a chord does nothing, use the capsule buttons or `showtell toggle`.
 
 ### macOS and Windows
 
@@ -579,7 +579,7 @@ The build proceeds on each default. The owner can overrule any of them.
 7. **Mark labels.** Default: no prompt while recording, and you add labels in Review. Alternative: a small label field after the M chord.
 8. **Burned-in caption export.** Default: later. `captions.vtt` and the soft subtitle track cover playback now.
 9. **Meeting auto-detect**, such as suggesting Meeting mode when a call app is running. Default: later.
-10. **Product name.** `agentrec` is still a placeholder.
+10. **Product name.** `showtell` is still a placeholder.
 11. **Platform after Linux.** Default: macOS next, per PLAN.md.
 12. **Send to an app.** Default: copy and bring the app to the front, never typing into it. Alternative: open a terminal running the CLI agent in a chosen repo.
 13. **ChatGPT desktop.** Default: clipboard only, because local MCP would need a network port. Alternative: an opt-in loopback HTTP server, which breaks "no listener".

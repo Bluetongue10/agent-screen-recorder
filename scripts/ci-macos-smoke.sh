@@ -6,7 +6,7 @@ bin="$PWD/target/release"
 out="$PWD/smoke"
 rm -rf "$out"
 mkdir -p "$out"
-export AGENTREC_LIBRARY="$out/library"
+export SHOWTELL_LIBRARY="$out/library"
 
 # Run "$@" for at most $1 seconds. On timeout, show what is still running, then fail.
 watch() {
@@ -20,7 +20,7 @@ watch() {
     t=$((t + 1))
     if [ "$t" -ge "$limit" ]; then
       echo "TIMEOUT after ${limit}s: $*"
-      ps -axo pid,ppid,%cpu,etime,command | grep -E 'ffmpeg|ffprobe|agentrec' | grep -v grep || true
+      ps -axo pid,ppid,%cpu,etime,command | grep -E 'ffmpeg|ffprobe|showtell' | grep -v grep || true
       for p in $(pgrep -x ffmpeg) "$pid"; do
         sample "$p" 2 -file "$out/sample-$p.txt" >/dev/null 2>&1 && grep -m 25 -E '^ {0,12}[0-9]+ ' "$out/sample-$p.txt" || true
       done
@@ -48,17 +48,17 @@ for enc in "aac" "aac -ar 48000" "aac_at"; do
   fi
 done
 
-for b in fixtures/bundles/*.agentrec; do
-  watch 60 "$bin/agentrec" validate "$b" | tee -a "$out/validate.txt"
+for b in fixtures/bundles/*.showtell; do
+  watch 60 "$bin/showtell" validate "$b" | tee -a "$out/validate.txt"
 done
 
 import_demo() {
-  watch 300 "$bin/agentrec" import fixtures/video/demo.mp4 --transcript fixtures/transcripts/demo.srt --out "$out/library" | tee "$out/import.txt"
+  watch 300 "$bin/showtell" import fixtures/video/demo.mp4 --transcript fixtures/transcripts/demo.srt --out "$out/library" | tee "$out/import.txt"
   grep -q '^ok: ' "$out/import.txt"
 }
 check "import of fixtures/video/demo.mp4 validates" import_demo
 
-watch 60 "$bin/agentrec-sck" info | tee "$out/sck-info.json"
+watch 60 "$bin/showtell-sck" info | tee "$out/sck-info.json"
 if ! python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["screen"] else 1)' "$out/sck-info.json"; then
   echo "SKIP: ScreenCaptureKit capture. This runner has not granted Screen Recording (screen=false in sck-info.json)."
   [ ${#failed[@]} -eq 0 ] || { echo "failed: ${failed[*]}"; exit 1; }
@@ -68,7 +68,7 @@ fi
 record_meeting() {
   (sleep 2 && afplay fixtures/audio/call-2spk.wav) &
   local player=$!
-  AGENTREC_FAKE_MIC=fixtures/audio/narration.wav watch 900 "$bin/agentrec" record --seconds 14 --meeting --resolution 720p --demo-annotations 2>&1 | tee "$out/record.txt"
+  SHOWTELL_FAKE_MIC=fixtures/audio/narration.wav watch 900 "$bin/showtell" record --seconds 14 --meeting --resolution 720p --demo-annotations 2>&1 | tee "$out/record.txt"
   pkill -P "$player" afplay 2>/dev/null || true
   local bundle
   bundle=$(grep '^ok: ' "$out/record.txt" | sed 's/^ok: \(.*\) (.*/\1/')
@@ -105,6 +105,6 @@ print(f"PASS: ScreenCaptureKit meeting capture: {w}x{h} (720p preset), {m['durat
 PY
 }
 check "ScreenCaptureKit meeting capture to a validated bundle" record_meeting
-cp -R "$AGENTREC_LIBRARY/.work" "$out/work" 2>/dev/null || true
+cp -R "$SHOWTELL_LIBRARY/.work" "$out/work" 2>/dev/null || true
 find "$out/work" -name '*.fifo' -delete 2>/dev/null || true
 [ ${#failed[@]} -eq 0 ] || { echo "failed: ${failed[*]}"; exit 1; }

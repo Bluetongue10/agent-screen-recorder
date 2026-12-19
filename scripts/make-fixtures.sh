@@ -7,7 +7,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FIX="$ROOT/fixtures"
 PARAKEET_WORDS="${PARAKEET_WORDS:-/tmp/parakeet-words}"
-PARAKEET_MODEL="${PARAKEET_MODEL:-$HOME/.local/share/agentrec/models/parakeet-tdt-0.6b-v3-Q8_0.gguf}"
+PARAKEET_MODEL="${PARAKEET_MODEL:-$HOME/.local/share/showtell/models/parakeet-tdt-0.6b-v3-Q8_0.gguf}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -150,6 +150,6 @@ drawtext=${FONTOPT}text='%{pts\\:hms}':x=32:y=680:fontsize=20:fontcolor=0x374151
 	-map "[v]" -map 1:a -c:v libx264 -preset veryfast -crf 30 -pix_fmt yuv420p \
 	-c:a aac -b:a 48k -shortest -movflags +faststart "$FIX/video/demo.mp4"
 
-cargo run --quiet -p agentrec-cli --example make-fixture-bundles -- "$FIX"
+cargo run --quiet -p showtell-cli --example make-fixture-bundles -- "$FIX"
 
 echo "fixtures rebuilt in $FIX"

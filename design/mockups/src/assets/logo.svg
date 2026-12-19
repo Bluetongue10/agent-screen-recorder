@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 128 128" width="1024" height="1024" role="img" aria-labelledby="title">
-  <title id="title">Agent Screen Recorder, Pixel pulse</title>
+  <title id="title">Showtell, Pixel pulse</title>
   <defs>
     <path id="tile" d="M64 0C88 0 101 0 111 6Q118 10 122 17C128 27 128 40 128 64S128 101 122 111Q118 118 111 122C101 128 88 128 64 128S27 128 17 122Q10 118 6 111C0 101 0 88 0 64S0 27 6 17Q10 10 17 6C27 0 40 0 64 0Z"/>
     <clipPath id="bounds"><use xlink:href="#tile"/></clipPath>

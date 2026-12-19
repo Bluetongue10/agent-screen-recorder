@@ -1,4 +1,4 @@
-# Agent screen recorder: working notes
+# Showtell: working notes
 
 Date: 16 Dec 2026. Branch `plan/initial`. Research and planning only, no app code.
 
@@ -50,7 +50,7 @@ The trail, with evidence pointers, is in `.audit/plan.tsv` (local, not committed
                  +--------------+--------------+
                                 | commands and events
 +---------------------------------------------------------------------+
-| core (Rust library, also exposed as the `agentrec` CLI)             |
+| core (Rust library, also exposed as the `showtell` CLI)             |
 |  clock      host time -> bundle ms; one anchor per recording        |
 |  bundle     typed model, JSON Schema generated from it, validator,  |
 |             atomic writer (manifest.json written last)              |
@@ -75,7 +75,7 @@ The trail, with evidence pointers, is in `.audit/plan.tsv` (local, not committed
 |            |        inferred, not documented)                       |
 | (per OS)   | Windows: RegisterHotKey; Linux: GlobalShortcuts portal |
 |            | (GNOME 48+, KDE), XGrabKey, or a desktop keybinding    |
-|            | that runs `agentrec toggle`                            |
+|            | that runs `showtell toggle`                            |
 +------------+--------------------------------------------------------+
 ```
 
@@ -93,7 +93,7 @@ Avoid `scap` (abandoned; Cap replaced it in-tree) and `crabgrab` (archived).
 ## Bundle format v1
 
 ```
-2026-12-16_1403_login-button.agentrec/
+2026-12-16_1403_login-button.showtell/
   manifest.json        typed record; written last by atomic rename, so its presence means complete
   README.md            what to open first, then a timeline of said / drew / frame
   transcript.json      canonical transcript, same schema on every OS
@@ -111,14 +111,14 @@ Rules:
 - `t_cleared: null` means the mark stayed until the end.
 - `frames[].words` is an inclusive index range into `transcript.json` `words`.
 - Unknown fields must be preserved by readers (additive changes stay v1).
-- The JSON Schema is generated from the Rust types, and `agentrec validate` checks a bundle against it.
+- The JSON Schema is generated from the Rust types, and `showtell validate` checks a bundle against it.
 - At most 20 key frames by default, to stay inside claude.ai's 20 per turn and the API's stricter limit above 20 images.
 
 Example `manifest.json`:
 
 ```json
 {
-  "schema": "agentrec.bundle/v1",
+  "schema": "showtell.bundle/v1",
   "id": "01JFB6Q7Z8K3M2N4P5R6S7T8V9",
   "title": "Login button misaligned on narrow windows",
   "created_at": "2026-12-16T14:03:22Z",
@@ -156,7 +156,7 @@ Example `transcript.json` (abridged):
 
 ```json
 {
-  "schema": "agentrec.transcript/v1",
+  "schema": "showtell.transcript/v1",
   "engine": { "name": "transcribe.cpp", "version": "0.6.0", "backend": "metal" },
   "model": { "id": "parakeet-tdt-0.6b-v3", "quant": "Q8_0", "sha256": "<pinned>", "license": "CC-BY-4.0" },
   "language": "en",
@@ -248,7 +248,7 @@ The MVP includes:
 - Transcription after recording.
 - The full bundle: manifest, README, transcript, frames and clean frames, contact sheet, video, and audio.
 - "Copy prompt" and "Reveal in Finder".
-- `agentrec validate`.
+- `showtell validate`.
 - A signed, notarized DMG.
 
 Compared with Hex Annotate today, the MVP gives up:
@@ -317,7 +317,7 @@ Each question has a default the plan already assumes.
 5. Languages. Default: English first, on Parakeet v3. v3 covers 25 European languages, but quality varies a lot by language (Greek WER is 35%). Is English-only fine, or are other languages needed?
 6. Distribution and licence. Default: direct download, open source under MIT.
 7. Platform floor. Default: macOS 15+, Apple silicon first. Intel Macs would get CPU-only transcription.
-8. Product name. "agentrec" is a placeholder used in schema ids.
+8. Product name. "showtell" is a placeholder used in schema ids.
 9. Linux desktop priority. Default: Ubuntu GNOME first, then KDE, then wlroots.
 10. Recording length. Default: a 15-minute soft cap.
 

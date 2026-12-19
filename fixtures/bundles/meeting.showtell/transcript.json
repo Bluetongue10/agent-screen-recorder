@@ -1,0 +1,466 @@
+{
+  "schema": "showtell.transcript/v1",
+  "language": "en",
+  "granularity": "word",
+  "speakers": [
+    {
+      "id": "you",
+      "label": "You",
+      "source": "mic"
+    },
+    {
+      "id": "call",
+      "label": "Call",
+      "source": "system"
+    }
+  ],
+  "tracks": [
+    {
+      "id": "mic",
+      "origin": "on_device",
+      "audio": "audio/mic.wav",
+      "engine": "transcribe.cpp 0.6.0",
+      "model": "parakeet-tdt-0.6b-v3"
+    },
+    {
+      "id": "system",
+      "origin": "on_device",
+      "audio": "audio/system.wav",
+      "engine": "transcribe.cpp 0.6.0",
+      "model": "parakeet-tdt-0.6b-v3"
+    }
+  ],
+  "segments": [
+    {
+      "start_ms": 2560,
+      "end_ms": 9200,
+      "track": "system",
+      "speaker": "call",
+      "text": "Thanks for joining. The checkout page is failing for some customers since the release on Monday.",
+      "words": [
+        0,
+        15
+      ]
+    },
+    {
+      "start_ms": 9520,
+      "end_ms": 15280,
+      "track": "system",
+      "speaker": "call",
+      "text": "I saw the alerts. Which step fails? The address form or the payment step?",
+      "words": [
+        16,
+        29
+      ]
+    },
+    {
+      "start_ms": 15600,
+      "end_ms": 22240,
+      "track": "system",
+      "speaker": "call",
+      "text": "The payment step. When the card form loads, the pay button stays gray and nothing happens.",
+      "words": [
+        30,
+        45
+      ]
+    },
+    {
+      "start_ms": 22520,
+      "end_ms": 25560,
+      "track": "mic",
+      "speaker": "you",
+      "text": "Here is the login page on a narrow window.",
+      "words": [
+        46,
+        54
+      ]
+    }
+  ],
+  "words": [
+    {
+      "start_ms": 2560,
+      "end_ms": 3280,
+      "text": "Thanks",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 3280,
+      "end_ms": 3520,
+      "text": "for",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 3520,
+      "end_ms": 4240,
+      "text": "joining.",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 4240,
+      "end_ms": 4400,
+      "text": "The",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 4400,
+      "end_ms": 4880,
+      "text": "checkout",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 5040,
+      "end_ms": 5360,
+      "text": "page",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 5360,
+      "end_ms": 5520,
+      "text": "is",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 5520,
+      "end_ms": 5920,
+      "text": "failing",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 5920,
+      "end_ms": 6160,
+      "text": "for",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 6160,
+      "end_ms": 6320,
+      "text": "some",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 6320,
+      "end_ms": 6960,
+      "text": "customers",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 6960,
+      "end_ms": 7280,
+      "text": "since",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 7280,
+      "end_ms": 7440,
+      "text": "the",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 7440,
+      "end_ms": 7840,
+      "text": "release",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 7840,
+      "end_ms": 8080,
+      "text": "on",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 8080,
+      "end_ms": 9200,
+      "text": "Monday.",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 9520,
+      "end_ms": 9840,
+      "text": "I",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 9840,
+      "end_ms": 10160,
+      "text": "saw",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 10160,
+      "end_ms": 10320,
+      "text": "the",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 10320,
+      "end_ms": 11040,
+      "text": "alerts.",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 11040,
+      "end_ms": 11440,
+      "text": "Which",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 11440,
+      "end_ms": 11760,
+      "text": "step",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 11760,
+      "end_ms": 12400,
+      "text": "fails?",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 12400,
+      "end_ms": 12560,
+      "text": "The",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 12560,
+      "end_ms": 13040,
+      "text": "address",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 13040,
+      "end_ms": 13280,
+      "text": "form",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 13360,
+      "end_ms": 13520,
+      "text": "or",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 13520,
+      "end_ms": 13680,
+      "text": "the",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 13680,
+      "end_ms": 14320,
+      "text": "payment",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 14320,
+      "end_ms": 15280,
+      "text": "step?",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 15600,
+      "end_ms": 15920,
+      "text": "The",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 15920,
+      "end_ms": 16480,
+      "text": "payment",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 16480,
+      "end_ms": 17040,
+      "text": "step.",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 17040,
+      "end_ms": 17280,
+      "text": "When",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 17280,
+      "end_ms": 17440,
+      "text": "the",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 17440,
+      "end_ms": 17920,
+      "text": "card",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 17920,
+      "end_ms": 18240,
+      "text": "form",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 18240,
+      "end_ms": 18720,
+      "text": "loads,",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 18720,
+      "end_ms": 18960,
+      "text": "the",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 18960,
+      "end_ms": 19200,
+      "text": "pay",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 19200,
+      "end_ms": 19600,
+      "text": "button",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 19600,
+      "end_ms": 20000,
+      "text": "stays",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 20000,
+      "end_ms": 20400,
+      "text": "gray",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 20400,
+      "end_ms": 20640,
+      "text": "and",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 20640,
+      "end_ms": 21120,
+      "text": "nothing",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 21120,
+      "end_ms": 22240,
+      "text": "happens.",
+      "track": "system",
+      "speaker": "call"
+    },
+    {
+      "start_ms": 22520,
+      "end_ms": 22920,
+      "text": "Here",
+      "track": "mic",
+      "speaker": "you"
+    },
+    {
+      "start_ms": 22920,
+      "end_ms": 23080,
+      "text": "is",
+      "track": "mic",
+      "speaker": "you"
+    },
+    {
+      "start_ms": 23080,
+      "end_ms": 23240,
+      "text": "the",
+      "track": "mic",
+      "speaker": "you"
+    },
+    {
+      "start_ms": 23240,
+      "end_ms": 23560,
+      "text": "login",
+      "track": "mic",
+      "speaker": "you"
+    },
+    {
+      "start_ms": 23800,
+      "end_ms": 24040,
+      "text": "page",
+      "track": "mic",
+      "speaker": "you"
+    },
+    {
+      "start_ms": 24040,
+      "end_ms": 24200,
+      "text": "on",
+      "track": "mic",
+      "speaker": "you"
+    },
+    {
+      "start_ms": 24200,
+      "end_ms": 24360,
+      "text": "a",
+      "track": "mic",
+      "speaker": "you"
+    },
+    {
+      "start_ms": 24360,
+      "end_ms": 24760,
+      "text": "narrow",
+      "track": "mic",
+      "speaker": "you"
+    },
+    {
+      "start_ms": 24760,
+      "end_ms": 25560,
+      "text": "window.",
+      "track": "mic",
+      "speaker": "you"
+    }
+  ]
+}

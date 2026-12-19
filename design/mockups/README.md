@@ -1,6 +1,6 @@
 # Control panel mockups
 
-These are static HTML mockups of the agentrec control panel and overlays. They use the visual language that `SPEC.md` describes under "Visual design system". Open `index.html` to see every screen.
+These are static HTML mockups of the showtell control panel and overlays. They use the visual language that `SPEC.md` describes under "Visual design system". Open `index.html` to see every screen.
 
 ## Build
 

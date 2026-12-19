@@ -64,30 +64,30 @@ jobs:
       - name: Collect artifacts
         run: |
           mkdir -p dist
-          ditto -c -k --keepParent target/release/bundle/macos/agentrec.app dist/agentrec-macos-arm64.app.zip
+          ditto -c -k --keepParent target/release/bundle/macos/showtell.app dist/showtell-macos-arm64.app.zip
           cp target/release/bundle/dmg/*.dmg dist/
           ls -l dist
       - uses: actions/upload-artifact@v4
         with:
-          name: agentrec-macos-arm64
+          name: showtell-macos-arm64
           path: dist/
           if-no-files-found: error
       - name: Check the bundle
         run: |
-          app=target/release/bundle/macos/agentrec.app
+          app=target/release/bundle/macos/showtell.app
           ls -l "$app/Contents/MacOS"
-          test -x "$app/Contents/MacOS/agentrec-sck"
+          test -x "$app/Contents/MacOS/showtell-sck"
           /usr/libexec/PlistBuddy -c "Print :NSMicrophoneUsageDescription" "$app/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$app/Contents/Info.plist"
           codesign -dv "$app" 2>&1 | grep -E "Signature|Identifier"
           codesign --verify --deep --strict "$app" && echo "codesign verify: ok"
       - name: Show the helper and its permissions
         run: |
-          file target/release/agentrec-sck
-          target/release/agentrec-sck info
+          file target/release/showtell-sck
+          target/release/showtell-sck info
       - uses: actions/cache@v4
         with:
-          path: ~/Library/Application Support/agentrec/models
+          path: ~/Library/Application Support/showtell/models
           key: parakeet-tdt-0.6b-v3-Q8_0
       - name: Smoke test on fixtures and a short capture
         timeout-minutes: 25

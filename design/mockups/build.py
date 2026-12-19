@@ -106,12 +106,12 @@ def build_index():
 	body = (
 		'<body class="doc">\n<header class="hero clouds-band"><div class="hero-in">'
 		f'<img class="mark" src="{data_uri(SRC / "assets/logo.svg")}" alt="">'
-		'<div><div class="label">agent-screen-recorder · design/mockups</div>'
+		'<div><div class="label">showtell · design/mockups</div>'
 		'<h1 class="pixel">Control panel mockups</h1>'
 		'<p>Rendered with headless Chrome by <code>python3 design/mockups/build.py</code>. '
 		'Each screen is a self-contained HTML file next to this page.</p></div></div></header>\n'
 		'<main class="gallery">\n' + "\n".join(cards) + "\n</main>\n</body>\n</html>\n")
-	(HERE / "index.html").write_text(page_head("agentrec control panel mockups") + body)
+	(HERE / "index.html").write_text(page_head("showtell control panel mockups") + body)
 	print(f"index.html: {(HERE / 'index.html').stat().st_size // 1024} KB")
 
 
@@ -231,13 +231,13 @@ def build_report():
 	body = (
 		'<body class="doc">\n<header class="hero clouds-band"><div class="hero-in">'
 		f'<img class="mark" src="{data_uri(SRC / "assets/logo.svg")}" alt="">'
-		'<div><div class="label">agent-screen-recorder · product spec · 16 Dec 2026 · updated 17 Dec 2026</div>'
+		'<div><div class="label">showtell · product spec · 16 Dec 2026 · updated 17 Dec 2026</div>'
 		f'<h1 class="pixel">{inline_md(title_line.lstrip("# "))}</h1>'
 		'<p>Branch <code>spec/control-panel-meetings</code>. Source: <code>SPEC.md</code>. '
 		'Mockups: <code>design/mockups/</code>.</p></div></div></header>\n'
 		f'<nav class="toc">{nav}</nav>\n<main class="prose">\n{content}\n</main>\n</body>\n</html>\n')
 	out = ROOT / "reports" / "spec.html"
-	out.write_text(page_head("agentrec: product spec and control panel mockups") + body)
+	out.write_text(page_head("showtell: product spec and control panel mockups") + body)
 	if re.search(r"""(src|href)=["'](?!data:|#|https?:)""", out.read_text().split("<body", 1)[1]):
 		sys.exit("reports/spec.html references a local file; it must be self-contained")
 	print(f"reports/spec.html: {out.stat().st_size // 1024} KB")

@@ -2,7 +2,7 @@
   "bundle": {
     "active": true,
     "targets": ["app", "dmg"],
-    "externalBin": ["binaries/agentrec-sck"],
+    "externalBin": ["binaries/showtell-sck"],
     "macOS": {
       "minimumSystemVersion": "13.0",
       "signingIdentity": "-",

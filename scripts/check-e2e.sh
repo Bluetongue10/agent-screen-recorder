@@ -3,47 +3,47 @@
 # validated bundle in Review. Launches the release app itself.
 #   scripts/check-e2e.sh walkthrough   # narration, a box, an arrow, a mark, a pause
 #   scripts/check-e2e.sh meeting       # same, plus the fixture call into `speakers`
-#   AGENTREC_FAKE_MIC= scripts/check-e2e.sh meeting   # call only; the mic is the real (silent) null source
+#   SHOWTELL_FAKE_MIC= scripts/check-e2e.sh meeting   # call only; the mic is the real (silent) null source
 # Output: build-review/e2e-<mode>-evidence.txt and e2e-<mode>-*.png
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mode="${1:-walkthrough}"
-export DISPLAY="${DISPLAY:-:12}" WEBKIT_DISABLE_DMABUF_RENDERER=1 AGENTREC_REPO="$PWD"
-export AGENTREC_FAKE_MIC="${AGENTREC_FAKE_MIC-fixtures/audio/narration.wav}"
-fake="$AGENTREC_FAKE_MIC"; [ -n "$fake" ] || unset AGENTREC_FAKE_MIC
-lib="${AGENTREC_LIBRARY:-$HOME/Recordings/agentrec}"
-dir="${AGENTREC_EVIDENCE:-build-review}"
+export DISPLAY="${DISPLAY:-:12}" WEBKIT_DISABLE_DMABUF_RENDERER=1 SHOWTELL_REPO="$PWD"
+export SHOWTELL_FAKE_MIC="${SHOWTELL_FAKE_MIC-fixtures/audio/narration.wav}"
+fake="$SHOWTELL_FAKE_MIC"; [ -n "$fake" ] || unset SHOWTELL_FAKE_MIC
+lib="${SHOWTELL_LIBRARY:-$HOME/Recordings/showtell}"
+dir="${SHOWTELL_EVIDENCE:-build-review}"
 mkdir -p "$dir" "$lib"
 out="$dir/e2e-$mode-evidence.txt"
-agentrec=target/release/agentrec
+showtell=target/release/showtell
 shot() { ffmpeg -loglevel error -y -f x11grab -video_size 1920x1200 -i "$DISPLAY" -frames:v 1 -update 1 "$dir/$1.png"; }
 panel_shot() {
-  local geo; geo=$(xdotool search --name '^agentrec$' getwindowgeometry --shell | tail -n +2 | head -3 | tr '\n' ' ')
+  local geo; geo=$(xdotool search --name '^showtell$' getwindowgeometry --shell | tail -n +2 | head -3 | tr '\n' ' ')
   eval "$geo"
   ffmpeg -loglevel error -y -f x11grab -video_size 1280x800 -i "$DISPLAY+$X,$Y" -frames:v 1 -update 1 "$dir/$1.png"
 }
 
 live=false; [ "$mode" = meeting ] && live=true
-if pgrep -x agentrec-app >/dev/null; then echo 'Close the running agentrec app before this check.' >&2; exit 1; fi
+if pgrep -x showtell-app >/dev/null; then echo 'Close the running showtell app before this check.' >&2; exit 1; fi
 XDG_CONFIG_HOME="$(mktemp -d)"
 export XDG_CONFIG_HOME
-mkdir -p "$XDG_CONFIG_HOME/agentrec"
-echo "{\"mode\":\"$mode\",\"system_audio\":$live,\"live\":$live,\"overlay_layout\":\"side\"}" > "$XDG_CONFIG_HOME/agentrec/settings.json"
-target/release/agentrec-app > "$XDG_CONFIG_HOME/app.log" 2>&1 &
+mkdir -p "$XDG_CONFIG_HOME/showtell"
+echo "{\"mode\":\"$mode\",\"system_audio\":$live,\"live\":$live,\"overlay_layout\":\"side\"}" > "$XDG_CONFIG_HOME/showtell/settings.json"
+target/release/showtell-app > "$XDG_CONFIG_HOME/app.log" 2>&1 &
 app=$!
 cleanup() {
   kill "$app" ${call:-} 2>/dev/null || true
   wait "$app" || true
 }
 trap cleanup EXIT
-for i in $(seq 1 40); do $agentrec panel >/dev/null 2>&1 && break; sleep 0.5; done
+for i in $(seq 1 40); do $showtell panel >/dev/null 2>&1 && break; sleep 0.5; done
 sleep 4
-before=$(ls -d "$lib"/*.agentrec 2>/dev/null | sort || true)
+before=$(ls -d "$lib"/*.showtell 2>/dev/null | sort || true)
 
 {
-echo "# agentrec end-to-end check, mode=$mode, $(date)"
+echo "# showtell end-to-end check, mode=$mode, $(date)"
 clock0="$(date +%s.%N) $(cut -d' ' -f1 /proc/uptime)"
-if [ -n "$fake" ]; then echo "AGENTREC_FAKE_MIC=$fake (paced in real time into a FIFO that capture reads like a pulse source)"; else echo "mic: the real PulseAudio default source (the silent 'mic' null source on this machine)"; fi
+if [ -n "$fake" ]; then echo "SHOWTELL_FAKE_MIC=$fake (paced in real time into a FIFO that capture reads like a pulse source)"; else echo "mic: the real PulseAudio default source (the silent 'mic' null source on this machine)"; fi
 xdotool key ctrl+alt+shift+space; echo "start: xdotool key ctrl+alt+shift+space"
 sleep 1.2; shot "e2e-$mode-countdown"
 sleep 2.3
@@ -54,8 +54,8 @@ fi
 sleep 4
 xdotool key ctrl+alt+shift+d; echo "draw: xdotool key ctrl+alt+shift+d"
 sleep 2.5
-xdotool search --onlyvisible --name '^agentrec draw$' getwindowgeometry
-xdotool search --onlyvisible --name '^agentrec capsule$' getwindowgeometry
+xdotool search --onlyvisible --name '^showtell draw$' getwindowgeometry
+xdotool search --onlyvisible --name '^showtell capsule$' getwindowgeometry
 xdotool mousemove 400 300 mousedown 1 mousemove 450 320 mousemove 560 340 mousemove 612 348 mouseup 1
 echo "box: drag (400,300) -> (612,348), expect bbox [400,300,212,48]"
 sleep 0.4; xdotool key a; sleep 0.2
@@ -76,7 +76,7 @@ sleep 0.4; xdotool mousemove 1300 420; xdotool key m
 echo "pointer mark: M in draw mode at (1300,420), expect at [1300,420]"
 sleep 0.4; shot "e2e-$mode-draw"
 xdotool key Escape; sleep 1.5
-if xdotool search --onlyvisible --name '^agentrec draw$' >/dev/null; then
+if xdotool search --onlyvisible --name '^showtell draw$' >/dev/null; then
   echo "FAIL Escape did not close draw mode"
   exit 1
 fi
@@ -91,7 +91,7 @@ xdotool key ctrl+alt+shift+space; echo "stop: xdotool key ctrl+alt+shift+space a
 sleep 1.5; panel_shot "e2e-$mode-processing"
 new=""
 for i in $(seq 1 150); do
-  after=$(ls -d "$lib"/*.agentrec 2>/dev/null | sort || true)
+  after=$(ls -d "$lib"/*.showtell 2>/dev/null | sort || true)
   new=$(comm -13 <(echo "$before") <(echo "$after") | head -1)
   [ -n "$new" ] && [ -f "$new/manifest.json" ] && break
   sleep 2
@@ -100,7 +100,7 @@ echo "bundle ready at $(date +%T): $new"
 python3 -c "w0,u0='$clock0'.split(); import time; w1=time.time(); u1=float(open('/proc/uptime').read().split()[0]); j=(w1-float(w0))-(u1-float(u0)); print(f'clock check: wall clock moved {j:+.1f} s relative to uptime during the run' + (' (JUMP: durations in this run are not trustworthy)' if abs(j) > 1 else ''))"
 if [ -n "${call:-}" ]; then kill "$call" 2>/dev/null || true; fi
 sleep 3; panel_shot "e2e-$mode-review"
-$agentrec validate "$new"
+$showtell validate "$new"
 python3 - "$new" "$mode" "$fake" <<'PY'
 import json, subprocess, sys, os, re
 b, mode, fake = sys.argv[1], sys.argv[2], sys.argv[3]

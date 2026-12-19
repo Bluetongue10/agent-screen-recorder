@@ -141,7 +141,7 @@ export function openDialog({ title, body, actions, onAction }) {
 
 function importDialog() {
 	openDialog({
-		title: "agentrec · import",
+		title: "showtell · import",
 		body: `Make a bundle from a recording you already have. Either field may be empty.
 			<label class="rlabel">Video file<input class="rfield" name="video" placeholder="/path/to/call.mp4"></label>
 			<label class="rlabel">Transcript (.vtt, .srt, .txt)<input class="rfield" name="transcript" placeholder="/path/to/call.zoom.vtt"></label>`,
@@ -203,8 +203,8 @@ function missingAccess() {
 	if (!p) return [];
 	const out = [];
 	if (!p.ffmpeg) out.push({ name: "ffmpeg", how: "Install it with Homebrew: brew install ffmpeg. Then click Check again." });
-	if (!p.screen) out.push({ name: "Screen Recording", how: "Turn on agentrec in Screen Recording, then quit and reopen agentrec.", pane: "screen" });
-	if (p.mic !== "granted") out.push({ name: "Microphone", how: "Turn on agentrec in Microphone.", pane: "mic" });
+	if (!p.screen) out.push({ name: "Screen Recording", how: "Turn on showtell in Screen Recording, then quit and reopen showtell.", pane: "screen" });
+	if (p.mic !== "granted") out.push({ name: "Microphone", how: "Turn on showtell in Microphone.", pane: "mic" });
 	return out;
 }
 
@@ -212,8 +212,8 @@ function renderAccess(missing) {
 	const rows = missing.map((m) => `<li><b>${esc(m.name)}.</b> ${esc(m.how)}${m.pane ? ` <button class="rbtn" data-privacy="${m.pane}">Open ${esc(m.name)} settings</button>` : ""}</li>`).join("");
 	main.innerHTML = `<div class="centred">
 		<div class="retro">
-			<div class="titlebar"><span>agentrec · first run</span><span class="grow"></span><span class="ctl"><i></i></span></div>
-			<div class="body">${WARN}<div><div class="bt">agentrec needs access before it can record</div><ul class="access">${rows}</ul><div class="rnote">Recording and transcription stay on this Mac.</div></div></div>
+			<div class="titlebar"><span>showtell · first run</span><span class="grow"></span><span class="ctl"><i></i></span></div>
+			<div class="body">${WARN}<div><div class="bt">showtell needs access before it can record</div><ul class="access">${rows}</ul><div class="rnote">Recording and transcription stay on this Mac.</div></div></div>
 			<div class="actions"><button class="rbtn" data-act="check-access">Check again</button><button class="rbtn def" data-act="request-access">Allow access</button></div>
 		</div>
 	</div>`;
@@ -306,7 +306,7 @@ function renderIdle() {
 			<div class="center">
 				<div class="glow"></div>
 				<img class="mark" src="assets/logo.svg" alt="">
-				<div class="word">agentrec</div>
+				<div class="word">showtell</div>
 				<button class="btn rec" data-act="start"><span class="i i-rec"></span>Start recording</button>
 				<div class="keys">${kbds(shortcut("toggle"))}</div>
 				<div class="note"><span class="note-src">3 s countdown · ${esc(active.name)} + mic${s.system_audio ? " + system" : ""}</span><br>draw any time with <span style="color:var(--ink-3)">${esc(shortcut("draw").join(" "))}</span></div>
@@ -372,7 +372,7 @@ function renderError() {
 	const message = e.message.startsWith("ffmpeg ") ? e.message.split(": ").at(-1) : e.message;
 	main.innerHTML = `<div class="centred">
 		<div class="retro err">
-			<div class="titlebar"><span>agentrec · ${esc(e.step)}</span><span class="grow"></span><span class="ctl"><i></i></span></div>
+			<div class="titlebar"><span>showtell · ${esc(e.step)}</span><span class="grow"></span><span class="ctl"><i></i></span></div>
 			<div class="body">${WARN}<div><div class="bt">${esc(e.step[0].toUpperCase() + e.step.slice(1))} failed</div><div>${esc(message)}</div>${message !== e.message ? `<details><summary>Command details</summary>${esc(e.message)}</details>` : ""}<div class="rnote">${state.can_reprocess ? "Retry processes the saved capture again." : "Check the inputs before starting a new recording."}</div></div></div>
 			<div class="actions"><button class="rbtn" data-act="idle">Back</button><button class="rbtn def" data-act="${state.can_reprocess ? "retry" : "start"}">${state.can_reprocess ? "Retry" : "Try again"}</button></div>
 		</div>

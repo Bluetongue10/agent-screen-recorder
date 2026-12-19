@@ -1,33 +1,33 @@
-# <img src="assets/logo/jt-1.svg" width="44" alt=""> agentrec
+# <img src="assets/logo/jt-1.svg" width="44" alt=""> showtell
 
 Record a monitor or an open application window, narrate a walkthrough, or capture both sides of a meeting. Draw on the screen and mark moments while recording. Review the video, transcript, and key frames together, then use **Copy for agent** to share a local bundle path and task.
 
 ## Choose a monitor or window
 
-agentrec automatically discovers connected monitors and open application windows (excluding its own windows, hidden or tiny windows, and desktop/panel windows):
+showtell automatically discovers connected monitors and open application windows (excluding its own windows, hidden or tiny windows, and desktop/panel windows):
 
-- **In the app.** Open the **Screen** card and switch between **Display** and **Window**. Use the picker below it to choose a monitor (showing name, resolution, and `Main`) or an application window (showing app name, title, and size), and click **↻** / **Refresh** after plugging in a display or opening a window. Your selection is saved in settings; if the chosen monitor or window is gone when recording starts, agentrec falls back to the main display and tells you. **Region** is disabled in this build.
+- **In the app.** Open the **Screen** card and switch between **Display** and **Window**. Use the picker below it to choose a monitor (showing name, resolution, and `Main`) or an application window (showing app name, title, and size), and click **↻** / **Refresh** after plugging in a display or opening a window. Your selection is saved in settings; if the chosen monitor or window is gone when recording starts, showtell falls back to the main display and tells you. **Region** is disabled in this build.
 - **In the CLI.** List available sources and record one directly:
 
 ```
-agentrec sources                 # list monitors and windows (--json for machine output)
-agentrec record --display <id>   # record a specific monitor (ID or name)
-agentrec record --window <id>    # record a specific window
+showtell sources                 # list monitors and windows (--json for machine output)
+showtell record --display <id>   # record a specific monitor (ID or name)
+showtell record --window <id>    # record a specific window
 ```
 
 The **Native**, **1080p** (default), and **720p** resolution presets scale the chosen monitor or window without upscaling. Each bundle records the captured source in `manifest.json` under `source` (`kind`, `id`, `name`, `width_px`, `height_px`, plus `app` and `title` for windows).
 
 ## Run on Linux X11
 
-See [the build notes](BUILD-NOTES.md) for dependencies, fixture audio, and test results. Start the app with `./scripts/run-linux.sh`. On first use, the app downloads the transcription model. Recordings stay in `~/Recordings/agentrec`. Monitor discovery uses `xrandr --listmonitors` and window discovery uses `xprop` and `xwininfo`; capture uses `ffmpeg -f x11grab` (monitor coordinates for displays, `-window_id` for windows).
+See [the build notes](BUILD-NOTES.md) for dependencies, fixture audio, and test results. Start the app with `./scripts/run-linux.sh`. On first use, the app downloads the transcription model. Recordings stay in `~/Recordings/showtell`. Monitor discovery uses `xrandr --listmonitors` and window discovery uses `xprop` and `xwininfo`; capture uses `ffmpeg -f x11grab` (monitor coordinates for displays, `-window_id` for windows).
 
 Hold **Ctrl+Alt+Shift** and press **Space** to start or stop, **D** to draw, **M** to mark, **P** to pause or resume, and **T** to toggle the transcript. While drawing, use **B** for a box, **A** for an arrow, **P** for pen, **H** for highlighter, and **S** for spotlight. Press **Esc** to return to the live display.
 
 ## Run on macOS
 
-agentrec runs on macOS 13 or later. CI builds it for Apple Silicon. You need Homebrew's ffmpeg: `brew install ffmpeg`.
+showtell runs on macOS 13 or later. CI builds it for Apple Silicon. You need Homebrew's ffmpeg: `brew install ffmpeg`.
 
-**Install the CI build.** Each green run of the `build` workflow on `build/macos` uploads the artifact `agentrec-macos-arm64`, which holds `agentrec_0.1.0_aarch64.dmg` and a zipped `agentrec.app`. With [gh](https://cli.github.com) signed in, `scripts/run-macos.sh` downloads the newest one, copies the app to `~/Applications`, clears the quarantine flag and opens it. To install a .dmg you downloaded from the run page yourself, use `scripts/run-macos.sh --dmg ~/Downloads/agentrec_0.1.0_aarch64.dmg`.
+**Install the CI build.** Each green run of the `build` workflow on `build/macos` uploads the artifact `showtell-macos-arm64`, which holds `showtell_0.1.0_aarch64.dmg` and a zipped `showtell.app`. With [gh](https://cli.github.com) signed in, `scripts/run-macos.sh` downloads the newest one, copies the app to `~/Applications`, clears the quarantine flag and opens it. To install a .dmg you downloaded from the run page yourself, use `scripts/run-macos.sh --dmg ~/Downloads/showtell_0.1.0_aarch64.dmg`.
 
 **Build from source.** Install the Xcode Command Line Tools (`xcode-select --install`), Rust from rustup.rs and the Homebrew packages, then run the script:
 
@@ -36,23 +36,23 @@ brew install ffmpeg cmake node
 scripts/run-macos.sh --source
 ```
 
-This runs `cargo build --release --workspace` and `npx @tauri-apps/cli@2 build --bundles app`. It installs the app to `~/Applications` and links the `agentrec` CLI into `~/.local/bin`.
+This runs `cargo build --release --workspace` and `npx @tauri-apps/cli@2 build --bundles app`. It installs the app to `~/Applications` and links the `showtell` CLI into `~/.local/bin`.
 
-**Open an unsigned build.** CI signs the app ad hoc and does not notarize it. The script clears the quarantine flag for you. If you copy the app by hand, either right-click it in Finder and choose **Open**, or run `xattr -dr com.apple.quarantine ~/Applications/agentrec.app`.
+**Open an unsigned build.** CI signs the app ad hoc and does not notarize it. The script clears the quarantine flag for you. If you copy the app by hand, either right-click it in Finder and choose **Open**, or run `xattr -dr com.apple.quarantine ~/Applications/showtell.app`.
 
 **Grant access.** On first run the panel lists anything still missing and has buttons that open the right System Settings pane.
-- Screen Recording. Turn on agentrec under Privacy & Security > Screen Recording, then quit and reopen agentrec. macOS applies this permission only after a restart.
-- Microphone. Click **Allow access** in the panel, or turn on agentrec under Privacy & Security > Microphone.
+- Screen Recording. Turn on showtell under Privacy & Security > Screen Recording, then quit and reopen showtell. macOS applies this permission only after a restart.
+- Microphone. Click **Allow access** in the panel, or turn on showtell under Privacy & Security > Microphone.
 - ffmpeg. If the panel says ffmpeg is missing, run `brew install ffmpeg` and click **Check again**.
 
-On first use, the app downloads the transcription model (740 MB) to `~/Library/Application Support/agentrec/models`. Settings live in the same folder. Recordings stay in `~/Recordings/agentrec`, the same place as on Linux, so the CLI and docs read the same on both.
+On first use, the app downloads the transcription model (740 MB) to `~/Library/Application Support/showtell/models`. Settings live in the same folder. Recordings stay in `~/Recordings/showtell`, the same place as on Linux, so the CLI and docs read the same on both.
 
-Shortcuts are the same chord as on Linux: hold **⌃⌥⇧** (Control, Option, Shift) and press **Space**, **D**, **M**, **P**, **T** or **A**. On macOS, monitor and window discovery and capture use ScreenCaptureKit (`SCContentFilter` for either a display or a single window). agentrec leaves its own windows (panel, capsule, live transcript, draw toolbar) out of the capture, aligns the draw surface to the chosen monitor or window, and composites your drawings and placed marks onto `video.mp4` during processing (manifest `"overlay": "composited"`). Key frames keep both inked (`frames/fNN.png`) and clean (`frames/fNN.clean.png`) copies. You can pick **Native**, **1080p** (default), or **720p** in the Screen card or pass `--resolution` to `agentrec record`.
+Shortcuts are the same chord as on Linux: hold **⌃⌥⇧** (Control, Option, Shift) and press **Space**, **D**, **M**, **P**, **T** or **A**. On macOS, monitor and window discovery and capture use ScreenCaptureKit (`SCContentFilter` for either a display or a single window). showtell leaves its own windows (panel, capsule, live transcript, draw toolbar) out of the capture, aligns the draw surface to the chosen monitor or window, and composites your drawings and placed marks onto `video.mp4` during processing (manifest `"overlay": "composited"`). Key frames keep both inked (`frames/fNN.png`) and clean (`frames/fNN.clean.png`) copies. You can pick **Native**, **1080p** (default), or **720p** in the Screen card or pass `--resolution` to `showtell record`.
 
 ### Manual test on a Mac
 
 Walkthrough:
-1. Open agentrec, grant access, and keep Walkthrough selected. Put a full-screen app such as Safari on the display.
+1. Open showtell, grant access, and keep Walkthrough selected. Put a full-screen app such as Safari on the display.
 2. Press ⌃⌥⇧Space. After the countdown the capsule floats at the top, above the full-screen app.
 3. Press ⌃⌥⇧D. The screen dims slightly and the pointer becomes a crosshair. Draw a box (B), an arrow (A), a pen stroke (P), a highlight (H) and a spotlight (S). Press M over a spot to mark it, then Esc. Clicks now reach the app below again.
 4. Talk for a few seconds, press ⌃⌥⇧P twice to pause and resume, then ⌃⌥⇧Space to stop.
@@ -63,6 +63,6 @@ Meeting:
 1. Pick Meeting and start. Play a video call or any video with speech.
 2. CALL lines appear in the transcript overlay within a few seconds, and YOU lines when you talk. ⌃⌥⇧T hides and shows the overlay.
 3. Mute the call for 10 seconds. The capsule shows "No call audio".
-4. Stop. Review shows YOU and CALL rows, and `agentrec validate ~/Recordings/agentrec/<bundle>` prints `ok`.
+4. Stop. Review shows YOU and CALL rows, and `showtell validate ~/Recordings/showtell/<bundle>` prints `ok`.
 
 The [Pixel pulse artwork](assets/logo/) includes the original JT-1 icon and its recording animation.

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/agentrec-core", "crates/agentrec-media", "crates/agentrec-cli", "app/src-tauri"]
+members = ["crates/showtell-core", "crates/showtell-media", "crates/showtell-cli", "app/src-tauri"]
 
 [workspace.package]
 version = "0.1.0"

@@ -1,8 +1,8 @@
 //! Global chords (XGrabKey on X11 through tauri-plugin-global-shortcut) and
-//! the local socket the `agentrec` CLI control commands talk to.
+//! the local socket the `showtell` CLI control commands talk to.
 
 use crate::actions::{self, dispatch};
-use agentrec_media::recorder::Input;
+use showtell_media::recorder::Input;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
@@ -71,7 +71,7 @@ pub fn register(app: &AppHandle) {
 
 pub fn socket_path() -> PathBuf {
     let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    dir.join("agentrec.sock")
+    dir.join("showtell.sock")
 }
 
 /// Hand `action` to a running instance. Returns false when none is listening.

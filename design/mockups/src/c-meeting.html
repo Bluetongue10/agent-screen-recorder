@@ -8,7 +8,7 @@
 <style>
 	.desk { position: relative; width: 1280px; height: 800px; overflow: hidden; }
 
-	/* Third-party call app: rounded grey chrome and plain sans, so it never reads as agentrec */
+	/* Third-party call app: rounded grey chrome and plain sans, so it never reads as showtell */
 	.callapp { position: absolute; left: 24px; top: 76px; width: 856px; height: 704px; display: flex; flex-direction: column; background: #17181B; border: 1px solid #2B2D31; border-radius: 12px; overflow: hidden; color: #E6E7EA; box-shadow: 0 2px 0 rgba(14,16,18,.08), 0 30px 70px -30px rgba(14,16,18,.65); }
 	.call-hd { height: 40px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 10px 0 14px; background: #1F2023; border-bottom: 1px solid #2A2C30; font-size: 12.5px; }
 	.app-glyph { width: 20px; height: 20px; border-radius: 6px; background: #4F6BED; display: grid; place-items: center; color: #FFFFFF; }
@@ -75,14 +75,14 @@
 	.cb { width: 38px; height: 38px; border-radius: 50%; background: #2C2E32; display: grid; place-items: center; color: #E6E7EA; }
 	.cb.leave { width: auto; padding: 0 16px; border-radius: 19px; display: flex; gap: 8px; background: #D93B3D; color: #FFFFFF; font-weight: 600; font-size: 12px; }
 
-	/* agentrec recording capsule */
+	/* showtell recording capsule */
 	.cap-row { position: absolute; top: 16px; left: 0; right: 0; display: flex; justify-content: center; }
 	.cap .src { display: flex; align-items: center; gap: 7px; }
 	.cap .btns { display: flex; gap: 4px; }
 	.cap .spk.you, .ov .spk.you { color: var(--mint); }
 	.cap .spk.call, .ov .spk.call { color: var(--violet); }
 
-	/* agentrec live transcript overlay: a dark Jev window, square corners, hard offset shadow */
+	/* showtell live transcript overlay: a dark Jev window, square corners, hard offset shadow */
 	.ov { position: absolute; left: 896px; top: 76px; width: 360px; height: 704px; display: flex; flex-direction: column; background: rgba(10,11,13,.92); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border: 1px solid #000000; box-shadow: 4px 4px 0 rgba(14,16,18,.5), var(--shadow-float); color: #E7E9EC; }
 	.ov .titlebar { background: #1C1F22; border-bottom: 1px solid #000000; box-shadow: inset 0 1px 0 #363A40; padding-right: 6px; }
 	.ov .titlebar .logo { width: 14px; height: 14px; }

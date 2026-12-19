@@ -9,57 +9,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
-name = "agentrec-app"
-version = "0.1.0"
-dependencies = [
- "agentrec-core",
- "agentrec-media",
- "anyhow",
- "objc2",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-global-shortcut",
-]
-
-[[package]]
-name = "agentrec-cli"
-version = "0.1.0"
-dependencies = [
- "agentrec-core",
- "agentrec-media",
- "anyhow",
- "clap",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "agentrec-core"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "schemars 0.8.22",
- "serde",
- "serde_json",
- "thiserror 1.0.69",
- "tiny-skia",
-]
-
-[[package]]
-name = "agentrec-media"
-version = "0.1.0"
-dependencies = [
- "agentrec-core",
- "anyhow",
- "serde",
- "serde_json",
- "tiny-skia",
- "transcribe-cpp",
-]
-
-[[package]]
 name = "aho-corasick"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2928,6 +2877,57 @@ name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+
+[[package]]
+name = "showtell-app"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "objc2",
+ "serde",
+ "serde_json",
+ "showtell-core",
+ "showtell-media",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-global-shortcut",
+]
+
+[[package]]
+name = "showtell-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "serde",
+ "serde_json",
+ "showtell-core",
+ "showtell-media",
+]
+
+[[package]]
+name = "showtell-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "schemars 0.8.22",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "tiny-skia",
+]
+
+[[package]]
+name = "showtell-media"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "showtell-core",
+ "tiny-skia",
+ "transcribe-cpp",
+]
 
 [[package]]
 name = "simd-adler32"

@@ -70,7 +70,7 @@ export async function runChecks(root, body) {
 	const base = `http://127.0.0.1:${server.address().port}`;
 
 	const chromeBin = process.env.CHROME ?? (existsSync(MAC_CHROME) ? MAC_CHROME : "google-chrome");
-	const profile = await mkdtemp(join(tmpdir(), "agentrec-headless-"));
+	const profile = await mkdtemp(join(tmpdir(), "showtell-headless-"));
 	const chrome = spawn(chromeBin, ["--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars", "--no-first-run", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"], { stdio: "ignore" });
 	chrome.on("error", (e) => { console.error(`cannot start ${chromeBin}: ${e.message}`); process.exit(2); });
 

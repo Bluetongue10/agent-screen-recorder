@@ -1,20 +1,20 @@
 [package]
-name = "agentrec-app"
+name = "showtell-app"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "agentrec-app"
+name = "showtell-app"
 path = "src/main.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-agentrec-core = { path = "../../crates/agentrec-core" }
-agentrec-media = { path = "../../crates/agentrec-media" }
+showtell-core = { path = "../../crates/showtell-core" }
+showtell-media = { path = "../../crates/showtell-media" }
 tauri = { version = "2", features = ["protocol-asset", "macos-private-api"] }
 tauri-plugin-global-shortcut = "2"
 serde.workspace = true

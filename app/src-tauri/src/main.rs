@@ -54,7 +54,7 @@ fn main() {
             let handle = app.handle().clone();
             media::serve();
             WebviewWindowBuilder::new(app, "panel", WebviewUrl::App("index.html".into()))
-                .title("agentrec")
+                .title("showtell")
                 .inner_size(1280.0, 800.0)
                 .min_inner_size(960.0, 640.0)
                 .decorations(false)
@@ -64,14 +64,14 @@ fn main() {
             actions::spawn_ticker(handle.clone());
             std::thread::spawn(move || {
                 if let Err(e) = actions::engine() {
-                    eprintln!("agentrec: transcriber not ready: {e:#}");
+                    eprintln!("showtell: transcriber not ready: {e:#}");
                 }
                 actions::emit_state(&handle);
             });
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("run agentrec");
+        .expect("run showtell");
 }
 
 /// Apps opened from Finder get a minimal PATH, without Homebrew's ffmpeg.

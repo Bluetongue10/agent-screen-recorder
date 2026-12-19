@@ -1,7 +1,7 @@
 {
-  "productName": "agentrec",
+  "productName": "showtell",
   "version": "0.1.0",
-  "identifier": "dev.agentrec.app",
+  "identifier": "dev.showtell.app",
   "build": { "frontendDist": "../ui" },
   "app": {
     "withGlobalTauri": true,

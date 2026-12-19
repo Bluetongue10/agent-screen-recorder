@@ -63,7 +63,7 @@ export async function renderReview(main, path, ctx) {
 	try {
 		bundle = await invoke("load_bundle", { path });
 	} catch (err) {
-		main.innerHTML = `<div class="centred"><div class="retro err"><div class="titlebar"><span>agentrec · open bundle</span></div><div class="body"><div><div class="bt">Could not open this bundle</div><div>${esc(String(err))}</div></div></div><div class="actions"><button class="rbtn def" data-act="idle">Back</button></div></div></div>`;
+		main.innerHTML = `<div class="centred"><div class="retro err"><div class="titlebar"><span>showtell · open bundle</span></div><div class="body"><div><div class="bt">Could not open this bundle</div><div>${esc(String(err))}</div></div></div><div class="actions"><button class="rbtn def" data-act="idle">Back</button></div></div></div>`;
 		return;
 	}
 	const { manifest: m, transcript: tr } = bundle;
@@ -279,8 +279,8 @@ export async function renderReview(main, path, ctx) {
 		else if (act === "reveal") ctx.call("reveal", { path });
 		else if (act === "export") { const out = await ctx.call("export_captions", { path }); ctx.toast({ text: "Exported captions", detail: out }); }
 		else if (act === "attach") ctx.openDialog({
-			title: "agentrec · attach transcript",
-			body: `Attach a meeting transcript (Zoom or Teams .vtt, .srt, .txt). agentrec aligns it to the on-device words and takes speaker names from it.
+			title: "showtell · attach transcript",
+			body: `Attach a meeting transcript (Zoom or Teams .vtt, .srt, .txt). showtell aligns it to the on-device words and takes speaker names from it.
 				<label class="rlabel">Transcript file<input class="rfield" name="file" value="fixtures/transcripts/call-2spk.zoom.vtt" spellcheck="false"></label>`,
 			actions: [{ act: "cancel", label: "Cancel" }, { act: "attach", label: "Attach", def: true }],
 			onAction: async (_, v) => {

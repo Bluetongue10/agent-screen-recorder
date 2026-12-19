@@ -3,11 +3,11 @@
 <plist version="1.0">
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>agentrec records your voice as the YOU track and transcribes it on this Mac.</string>
+	<string>showtell records your voice as the YOU track and transcribes it on this Mac.</string>
 	<key>NSScreenCaptureUsageDescription</key>
-	<string>agentrec records your display and call audio so an agent can see what you showed and hear what was said.</string>
+	<string>showtell records your display and call audio so an agent can see what you showed and hear what was said.</string>
 	<key>NSAudioCaptureUsageDescription</key>
-	<string>agentrec records call audio as the CALL track and transcribes it on this Mac.</string>
+	<string>showtell records call audio as the CALL track and transcribes it on this Mac.</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.developer-tools</string>
 </dict>

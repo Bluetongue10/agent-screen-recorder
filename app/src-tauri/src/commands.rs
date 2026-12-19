@@ -1,10 +1,10 @@
 use crate::actions::{self, core, dispatch, emit_state};
 use crate::state::{AppState, Settings};
-use agentrec_core::{align, attach, bundle, import, Annotation, Import, SourceKind};
-use agentrec_media::capture::{CaptureConfig, Resolution};
-use agentrec_media::pipeline::library_dir;
-use agentrec_media::recorder::Input;
-use agentrec_media::sources::{self, DiscoveredSources};
+use showtell_core::{align, attach, bundle, import, Annotation, Import, SourceKind};
+use showtell_media::capture::{CaptureConfig, Resolution};
+use showtell_media::pipeline::library_dir;
+use showtell_media::recorder::Input;
+use showtell_media::sources::{self, DiscoveredSources};
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -22,7 +22,7 @@ fn repo_path(p: &str) -> PathBuf {
     if path.is_absolute() || path.exists() {
         return path;
     }
-    std::env::var_os("AGENTREC_REPO").map(|r| PathBuf::from(r).join(p)).unwrap_or(path)
+    std::env::var_os("SHOWTELL_REPO").map(|r| PathBuf::from(r).join(p)).unwrap_or(path)
 }
 
 #[tauri::command]
@@ -53,7 +53,7 @@ fn resolutions_for(sw: u32, sh: u32) -> Vec<Value> {
 pub fn get_setup(app: AppHandle) -> Value {
     let settings = core(&app).lock().unwrap().settings.clone();
     let discovered: DiscoveredSources = sources::discover().unwrap_or_default();
-    let env_display = std::env::var("AGENTREC_DISPLAY").ok();
+    let env_display = std::env::var("SHOWTELL_DISPLAY").ok();
     let resolved = sources::resolve_source(&discovered, &settings.source, env_display.as_deref()).ok();
     let cfg = CaptureConfig::from_selection(&settings.source, true, settings.resolution, false).ok().map(|(c, _)| c);
     let (kind, id, name, w, h, (sw, sh), fallback) = match &resolved {
@@ -89,7 +89,7 @@ pub fn get_setup(app: AppHandle) -> Value {
         "source_fallback": fallback,
         "mic": { "device": cfg.as_ref().map(|c| c.mic_label.clone()).unwrap_or_default() },
         "system": { "device": cfg.as_ref().and_then(|c| c.system.clone()).unwrap_or_default() },
-        "transcriber": { "engine": agentrec_media::transcribe::ENGINE, "model": agentrec_media::transcribe::MODEL_ID, "backend": if cfg!(target_os = "macos") { "metal" } else { "cpu" } },
+        "transcriber": { "engine": showtell_media::transcribe::ENGINE, "model": showtell_media::transcribe::MODEL_ID, "backend": if cfg!(target_os = "macos") { "metal" } else { "cpu" } },
         "permissions": permissions(),
         "library_dir": library_dir(),
         "free_gb": free_gb,
@@ -119,7 +119,7 @@ pub fn list_library() -> Vec<Value> {
         .into_iter()
         .flatten()
         .flatten()
-        .filter(|d| d.path().extension().is_some_and(|x| x == "agentrec"))
+        .filter(|d| d.path().extension().is_some_and(|x| x == "showtell"))
         .filter_map(|d| {
             let path = d.path();
             let m: Value = serde_json::from_slice(&std::fs::read(path.join("manifest.json")).ok()?).ok()?;
@@ -203,7 +203,7 @@ fn permissions() -> Value {
         return Value::Null;
     }
     let ffmpeg = Command::new("ffmpeg").arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
-    match agentrec_media::capture::sck::info() {
+    match showtell_media::capture::sck::info() {
         Ok(i) => json!({ "screen": i.screen, "mic": i.mic, "ffmpeg": ffmpeg }),
         Err(e) => json!({ "screen": false, "mic": "unknown", "ffmpeg": ffmpeg, "error": e.to_string() }),
     }
@@ -211,7 +211,7 @@ fn permissions() -> Value {
 
 #[tauri::command]
 pub fn request_permissions() -> R<Value> {
-    agentrec_media::capture::sck::request().map_err(e)?;
+    showtell_media::capture::sck::request().map_err(e)?;
     Ok(permissions())
 }
 
@@ -300,7 +300,7 @@ pub fn export_captions(app: AppHandle, path: String) -> R<String> {
     Ok(dest.to_string_lossy().into_owned())
 }
 
-fn rewrite(path: &Path, f: impl FnOnce(&mut agentrec_core::Manifest, &mut agentrec_core::Transcript) -> anyhow::Result<()>) -> R<()> {
+fn rewrite(path: &Path, f: impl FnOnce(&mut showtell_core::Manifest, &mut showtell_core::Transcript) -> anyhow::Result<()>) -> R<()> {
     let (mut m, mut t) = bundle::read_bundle(path).map_err(e)?;
     f(&mut m, &mut t).map_err(e)?;
     bundle::write_bundle_files(path, &m, &t).map_err(e)
@@ -345,8 +345,8 @@ pub fn attach_file(path: &Path, file: &Path) -> anyhow::Result<align::Alignment>
     m.imports.push(Import { file: rel, format: imported.format.clone(), offset_ms: al.offset_ms, matched_words: al.matched_words, confidence: al.confidence });
     let video = path.join(&m.video.file);
     let plain = path.join("video.nosubs.mp4");
-    agentrec_media::ffmpeg::run(&["-i", &video.to_string_lossy(), "-map", "0:v", "-map", "0:a?", "-c", "copy", &plain.to_string_lossy()])?;
-    agentrec_media::pipeline::write_captioned(path, &mut m, &t, &plain)?;
+    showtell_media::ffmpeg::run(&["-i", &video.to_string_lossy(), "-map", "0:v", "-map", "0:a?", "-c", "copy", &plain.to_string_lossy()])?;
+    showtell_media::pipeline::write_captioned(path, &mut m, &t, &plain)?;
     std::fs::remove_file(plain)?;
     Ok(al)
 }
@@ -360,7 +360,7 @@ pub fn attach_transcript(app: AppHandle, path: String, file: String) -> R<Value>
 
 #[tauri::command]
 pub fn import_media(app: AppHandle, video: String, transcript: String) -> R<String> {
-    let dir = agentrec_media::importer::import_media(&repo_path(&video), &repo_path(&transcript), &library_dir(), None).map_err(e)?;
+    let dir = showtell_media::importer::import_media(&repo_path(&video), &repo_path(&transcript), &library_dir(), None).map_err(e)?;
     let _ = app.emit("library", ());
     Ok(dir.to_string_lossy().into_owned())
 }

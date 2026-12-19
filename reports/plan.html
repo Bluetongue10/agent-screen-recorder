@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Agent screen recorder: research and plan</title>
+<title>Showtell: research and plan</title>
 <style>
 	:root { --fg: #1d1f23; --muted: #5b616b; --line: #d9dce1; --bg: #ffffff; --soft: #f4f5f7; --accent: #2457c5; --warn: #9a3412; --ok: #166534; }
 	@media (prefers-color-scheme: dark) {
@@ -37,7 +37,7 @@
 <body>
 <main>
 
-<h1>Agent screen recorder: research and plan</h1>
+<h1>Showtell: research and plan</h1>
 <p class="date">16 Dec 2026. Branch <code>plan/initial</code>. Research and planning only, no app code.</p>
 
 <div class="summary">
@@ -160,7 +160,7 @@
 <pre>
  Shell (Tauri 2): tray, settings, onboarding, library      ordinary opaque windows only
         |
- core (Rust lib + `agentrec` CLI)
+ core (Rust lib + `showtell` CLI)
    clock       host time -&gt; bundle ms, one anchor per recording
    bundle      typed model -&gt; JSON Schema, validator, atomic writer (manifest.json last)
    ink         shape geometry + one rasterizer for key frames and the contact sheet
@@ -197,7 +197,7 @@
 
 <h2 id="bundle">Output bundle format (v1)</h2>
 <pre>
-2026-12-16_1403_login-button.agentrec/
+2026-12-16_1403_login-button.showtell/
   manifest.json        typed record; written last by atomic rename, so its presence means complete
   README.md            Markdown manifest: what to open first, then a said / drew / frame timeline
   transcript.json      canonical transcript, same schema on every OS
@@ -217,12 +217,12 @@
 	<tr><td><code>video.ink</code></td><td><code>"excluded"</code> (macOS, Windows) or <code>"recorded"</code> (Linux)</td><td>The ScreenCast portal has no exclusion option, so we expect Linux casts to include the overlay. Nobody has tested that yet, and the M0 spike checks it. Readers branch on this field, not on the OS</td></tr>
 	<tr><td>Key frames</td><td>At most 20, PNG. Reasons: <code>annotation</code>, <code>speech_cue</code>, <code>scene_change</code>, <code>start</code>, <code>end</code></td><td>20 per turn on claude.ai and a stricter limit above 20 images. PNG keeps text sharp and is one of Codex's two documented formats</td></tr>
 	<tr><td>Compatibility</td><td>Readers keep unknown fields. Additive changes stay v1</td><td>The format can grow without a version break</td></tr>
-	<tr><td>Validation</td><td>The JSON Schema is generated from the Rust types. <code>agentrec validate &lt;bundle&gt;</code> checks a bundle against it</td><td>Hex has no schema. Ours ships one from day one</td></tr>
+	<tr><td>Validation</td><td>The JSON Schema is generated from the Rust types. <code>showtell validate &lt;bundle&gt;</code> checks a bundle against it</td><td>Hex has no schema. Ours ships one from day one</td></tr>
 </table>
 
 <h3>Example manifest.json</h3>
 <pre><code>{
-  "schema": "agentrec.bundle/v1",
+  "schema": "showtell.bundle/v1",
   "id": "01JFB6Q7Z8K3M2N4P5R6S7T8V9",
   "title": "Login button misaligned on narrow windows",
   "created_at": "2026-12-16T14:03:22Z",
@@ -258,7 +258,7 @@
 
 <h3>Example transcript.json (abridged)</h3>
 <pre><code>{
-  "schema": "agentrec.transcript/v1",
+  "schema": "showtell.transcript/v1",
   "engine": { "name": "transcribe.cpp", "version": "0.6.0", "backend": "metal" },
   "model": { "id": "parakeet-tdt-0.6b-v3", "quant": "Q8_0", "sha256": "&lt;pinned&gt;", "license": "CC-BY-4.0" },
   "language": "en",
@@ -299,7 +299,7 @@ Full transcript: transcript.json. Machine-readable record: manifest.json.</code>
 			<li>Transcription after the recording stops, with Parakeet v3 downloaded on first run</li>
 			<li>Full bundle: manifest, README, transcript, frames and clean frames, contact sheet, video, audio</li>
 			<li>"Copy prompt" and "Reveal in Finder"</li>
-			<li><code>agentrec validate</code></li>
+			<li><code>showtell validate</code></li>
 			<li>Signed, notarized DMG</li>
 		</ul>
 		<p>Compared with Hex Annotate today, the MVP gives up Windows and Linux, window capture, auto-crop, click and app-change events, and an agent skill.</p>
@@ -359,7 +359,7 @@ Full transcript: transcript.json. Machine-readable record: manifest.json.</code>
 	<tr><td>5</td><td>Is English enough, or do you need other languages?</td><td>English first, on Parakeet v3. v3 covers 25 European languages with uneven quality (Greek WER is 35%). Whisper turbo is opt-in</td></tr>
 	<tr><td>6</td><td>Distribution and licence?</td><td>Direct download, open source under MIT</td></tr>
 	<tr><td>7</td><td>What is the platform floor?</td><td>macOS 15+, Apple silicon first. Intel Macs get CPU-only transcription</td></tr>
-	<tr><td>8</td><td>What is the product name?</td><td>"agentrec" is a placeholder used in schema ids</td></tr>
+	<tr><td>8</td><td>What is the product name?</td><td>"showtell" is a placeholder used in schema ids</td></tr>
 	<tr><td>9</td><td>Which Linux desktop comes first?</td><td>Ubuntu GNOME, then KDE, then wlroots</td></tr>
 	<tr><td>10</td><td>What is the maximum recording length?</td><td>A 15-minute soft cap</td></tr>
 </table>

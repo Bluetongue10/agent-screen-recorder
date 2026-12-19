@@ -1,8 +1,8 @@
 const params = new URLSearchParams(location.search);
-const BUNDLE = "/home/kaito/Recordings/agentrec/2026-12-16_2231_checkout-sync.agentrec";
+const BUNDLE = "/home/kaito/Recordings/showtell/2026-12-16_2231_checkout-sync.showtell";
 
 const transcript = {
-	schema: "agentrec.transcript/v1",
+	schema: "showtell.transcript/v1",
 	language: "en",
 	granularity: "word",
 	speakers: [
@@ -28,7 +28,7 @@ const transcript = {
 };
 
 const manifest = {
-	schema: "agentrec.bundle/v1",
+	schema: "showtell.bundle/v1",
 	id: "2026-12-16_2231_checkout-sync",
 	title: "Checkout sync with Priya and Sam",
 	created_at: "2026-12-16T22:31:04+11:00",
@@ -60,10 +60,10 @@ const manifest = {
 
 const library = [
 	{ path: BUNDLE, title: manifest.title, mode: "meeting", duration_ms: 1421000, created_at: "2026-12-16T22:31:04+11:00", thumb: null },
-	{ path: "/home/kaito/Recordings/agentrec/2026-12-16_1804_login.agentrec", title: "Login button overlaps on narrow widths", mode: "walkthrough", duration_ms: 94000, created_at: "2026-12-16T18:04:00+11:00", thumb: `${BUNDLE}/frames/f02.png` },
-	{ path: "/home/kaito/Recordings/agentrec/2026-12-16_1122_onboarding.agentrec", title: "Onboarding copy pass", mode: "walkthrough", duration_ms: 252000, created_at: "2026-12-16T11:22:00+11:00", thumb: null },
-	{ path: "/home/kaito/Recordings/agentrec/2026-12-15_0930_standup.agentrec", title: "Zoom standup, 15 Dec", mode: "import", duration_ms: 1868000, created_at: "2026-12-15T09:30:00+11:00", thumb: null },
-	{ path: "/home/kaito/Recordings/agentrec/2026-12-14_1540_upload.agentrec", title: "Flaky upload progress bar", mode: "walkthrough", duration_ms: 52000, created_at: "2026-12-14T15:40:00+11:00", thumb: `${BUNDLE}/frames/f01.png` },
+	{ path: "/home/kaito/Recordings/showtell/2026-12-16_1804_login.showtell", title: "Login button overlaps on narrow widths", mode: "walkthrough", duration_ms: 94000, created_at: "2026-12-16T18:04:00+11:00", thumb: `${BUNDLE}/frames/f02.png` },
+	{ path: "/home/kaito/Recordings/showtell/2026-12-16_1122_onboarding.showtell", title: "Onboarding copy pass", mode: "walkthrough", duration_ms: 252000, created_at: "2026-12-16T11:22:00+11:00", thumb: null },
+	{ path: "/home/kaito/Recordings/showtell/2026-12-15_0930_standup.showtell", title: "Zoom standup, 15 Dec", mode: "import", duration_ms: 1868000, created_at: "2026-12-15T09:30:00+11:00", thumb: null },
+	{ path: "/home/kaito/Recordings/showtell/2026-12-14_1540_upload.showtell", title: "Flaky upload progress bar", mode: "walkthrough", duration_ms: 52000, created_at: "2026-12-14T15:40:00+11:00", thumb: `${BUNDLE}/frames/f01.png` },
 ];
 
 const settings = {
@@ -82,7 +82,7 @@ const sources = {
 	],
 	windows: [
 		{ id: "4123", app: "Safari", title: "Checkout — Staging", x: 120, y: 80, width: 1200, height: 800, pixel_width: 2400, pixel_height: 1600, pid: 501 },
-		{ id: "4188", app: "Visual Studio Code", title: "panel.js — agentrec", x: 1520, y: 90, width: 1440, height: 900, pixel_width: 2880, pixel_height: 1800, pid: 502 },
+		{ id: "4188", app: "Visual Studio Code", title: "panel.js — showtell", x: 1520, y: 90, width: 1440, height: 900, pixel_width: 2880, pixel_height: 1800, pid: 502 },
 		{ id: "4201", app: "Terminal", title: "zsh — cargo test", x: 300, y: 200, width: 960, height: 640, pixel_width: 960, pixel_height: 640, pid: 503 },
 	],
 };
@@ -100,7 +100,7 @@ const setup = {
 	mic: { device: "USB Audio · Shure MV7" },
 	system: { device: "Built-in Audio Analog Stereo (monitor)" },
 	transcriber: { engine: "transcribe.cpp 0.6.0", model: "parakeet-tdt-0.6b-v3", backend: "cpu" },
-	library_dir: "/home/kaito/Recordings/agentrec",
+	library_dir: "/home/kaito/Recordings/showtell",
 	free_gb: 38,
 	settings,
 	shortcuts: [

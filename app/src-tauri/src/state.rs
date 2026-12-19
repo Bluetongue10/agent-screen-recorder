@@ -1,10 +1,10 @@
-use agentrec_core::Mode;
-use agentrec_media::capture::{FfmpegCapture, Resolution, SegmentFiles};
-use agentrec_media::live::{LiveHandle, LiveSource};
-use agentrec_media::pipeline::Progress;
-use agentrec_media::recorder::Phase;
-use agentrec_media::session::RecordingSession;
-use agentrec_media::sources::SourceSelection;
+use showtell_core::Mode;
+use showtell_media::capture::{FfmpegCapture, Resolution, SegmentFiles};
+use showtell_media::live::{LiveHandle, LiveSource};
+use showtell_media::pipeline::Progress;
+use showtell_media::recorder::Phase;
+use showtell_media::session::RecordingSession;
+use showtell_media::sources::SourceSelection;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -35,7 +35,7 @@ impl Default for Settings {
 }
 
 fn settings_path() -> PathBuf {
-    agentrec_media::config_dir().join("settings.json")
+    showtell_media::config_dir().join("settings.json")
 }
 
 impl Settings {
@@ -100,7 +100,7 @@ pub struct Recording {
 
 impl Recording {
     pub fn elapsed_ms(&self) -> u64 {
-        self.done_ms + self.current.as_ref().map(|(_, spawn)| (agentrec_media::capture::wall_us().saturating_sub(*spawn)) / 1000).unwrap_or(0)
+        self.done_ms + self.current.as_ref().map(|(_, spawn)| (showtell_media::capture::wall_us().saturating_sub(*spawn)) / 1000).unwrap_or(0)
     }
 }
 

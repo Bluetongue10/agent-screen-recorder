@@ -561,7 +561,7 @@
           "type": "string"
         },
         "format": {
-          "description": "`vtt-zoom`, `vtt-teams`, `vtt`, `srt`, `text`, `agentrec-json`.",
+          "description": "`vtt-zoom`, `vtt-teams`, `vtt`, `srt`, `text`, `showtell-json`.",
           "type": "string"
         },
         "matched_words": {
@@ -592,7 +592,7 @@
       ]
     },
     "Overlay": {
-      "description": "How agentrec's own windows and annotations relate to the video.",
+      "description": "How showtell's own windows and annotations relate to the video.",
       "type": "string",
       "enum": [
         "excluded",

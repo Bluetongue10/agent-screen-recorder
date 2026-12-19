@@ -3,7 +3,7 @@
 //! on this Linux desktop, while GStreamer decodes the same files fine.
 //! Only files inside the library folder are served, under a per-launch token.
 
-use agentrec_media::pipeline::library_dir;
+use showtell_media::pipeline::library_dir;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -18,7 +18,7 @@ pub fn base() -> String {
 pub fn serve() {
     let Ok(listener) = TcpListener::bind("127.0.0.1:0") else { return };
     let Ok(addr) = listener.local_addr() else { return };
-    let token = format!("{:x}{:x}", agentrec_media::capture::wall_us(), std::process::id());
+    let token = format!("{:x}{:x}", showtell_media::capture::wall_us(), std::process::id());
     let _ = BASE.set(format!("http://{addr}/{token}"));
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {

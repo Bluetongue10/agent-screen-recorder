@@ -1,4 +1,4 @@
-# agentrec first build: notes for review
+# showtell first build: notes for review
 
 Thursday 17 Dec 2026, updated after the Astra review.
 
@@ -9,18 +9,18 @@ The Linux X11 build is on `build/overnight-linux` in `/workspace/repos/agent-scr
 Branch `build/macos`. Goal: a Mac build that records the display, your voice and call audio, keeps drawings and marks, shows live YOU and CALL text, and ends in a validated bundle in Review, without changing Linux. No Mac was available. GitHub's macOS runners were the only Mac. See README.md, "Run on macOS", for install and a manual checklist.
 
 **How it works.**
-- `app/src-tauri/sck/main.swift` builds `agentrec-sck`, which ships inside the .app. It feeds ScreenCaptureKit video (scaled to a 1920 px long edge), ScreenCaptureKit system audio and the microphone (AVCaptureSession) to ffmpeg through FIFOs. Video is paced at 30 fps from a start time Rust chooses. Audio is placed by sample position from the Mac host clock, so gaps become silence.
+- `app/src-tauri/sck/main.swift` builds `showtell-sck`, which ships inside the .app. It feeds ScreenCaptureKit video (scaled to a 1920 px long edge), ScreenCaptureKit system audio and the microphone (AVCaptureSession) to ffmpeg through FIFOs. Video is paced at 30 fps from a start time Rust chooses. Audio is placed by sample position from the Mac host clock, so gaps become silence.
 - ffmpeg writes the same segment files as on Linux, so the live pass, pause and resume, and processing are shared. FIFO tracks count from pts 0, and `SegmentFiles.pts_epoch_us` records the wall-clock time of pts 0. X11 keeps 0.
-- `CaptureConfig.backend` (`x11` or `screencapturekit`) sets the manifest's capture label, `video.overlay` and source size. ScreenCaptureKit leaves agentrec's windows out of the video, so the manifest says `excluded`. Processing then keeps `frames/fNN.clean.png` and draws the ink with `agentrec_core::ink` (tiny-skia, mirroring draw.js).
+- `CaptureConfig.backend` (`x11` or `screencapturekit`) sets the manifest's capture label, `video.overlay` and source size. ScreenCaptureKit leaves showtell's windows out of the video, so the manifest says `excluded`. Processing then keeps `frames/fNN.clean.png` and draws the ink with `showtell_core::ink` (tiny-skia, mirroring draw.js).
 - The draw surface is a transparent window at NSScreenSaverWindowLevel on every Space, beside full-screen apps. Its canvas is sized in video pixels, so pointer points map to video pixels on Retina. The capsule and transcript float one level above. Shortcuts use the Tauri plugin, which calls RegisterEventHotKey, with ⌃⌥⇧.
-- The model and settings live in `~/Library/Application Support/agentrec`. Recordings stay in `~/Recordings/agentrec`, as on Linux. Clipboard is `pbcopy`, reveal is `open`, and the app adds Homebrew to PATH when opened from Finder. transcribe.cpp builds with Metal and falls back to the CPU.
+- The model and settings live in `~/Library/Application Support/showtell`. Recordings stay in `~/Recordings/showtell`, as on Linux. Clipboard is `pbcopy`, reveal is `open`, and the app adds Homebrew to PATH when opened from Finder. transcribe.cpp builds with Metal and falls back to the CPU.
 - The panel shows a first-run card when Screen Recording, Microphone or ffmpeg is missing, with buttons that open the right System Settings pane. Info.plist has the usage strings. Entitlements.plist has audio input. The build is ad-hoc signed without hardened runtime.
 
 **Verified in CI only** (macos-15 runner, Apple Silicon, macOS 15.8.3, Homebrew ffmpeg 9.1, Screen Recording and Microphone already granted by the image):
-- **Green run.** https://github.com/Bluetongue10/agent-screen-recorder/actions/runs/50056340554 on `0351e5b` passed the macOS and Linux jobs. Its smoke step recorded 14.4 s through ScreenCaptureKit with the fixture narration as the mic and the fixture call playing through the speakers. The bundle validated with 41 YOU words, 23 CALL words and 3 inked frames with clean copies, transcribed with Metal on the runner's paravirtual GPU. The artifact `agentrec-macos-arm64` holds `agentrec_0.1.0_aarch64.dmg` (7.1 MB) and `agentrec-macos-arm64.app.zip`.
-- Release build, the workspace tests, a bundled `agentrec.app` with `agentrec-sck` inside, ad-hoc signature, and `codesign --verify --deep --strict`.
-- `agentrec validate` on both fixture bundles, and `agentrec import` of `fixtures/video/demo.mp4`.
-- An earlier 14 s capture by `agentrec record --meeting --demo-annotations` (run 50034022682). Video, mic and system tracks started at +0.000 s and spanned 14.43, 14.76 and 14.42 s of 14.45 s. The system track holds the fixture call that `afplay` played on the runner. That run's bundle had silent audio because of a processing bug (below). Reprocessing the same capture here with the fix gave 47 YOU and 23 CALL words, three frames with clean copies and `overlay: excluded`.
+- **Green run.** https://github.com/Bluetongue10/showtell/actions/runs/50056340554 on `0351e5b` passed the macOS and Linux jobs. Its smoke step recorded 14.4 s through ScreenCaptureKit with the fixture narration as the mic and the fixture call playing through the speakers. The bundle validated with 41 YOU words, 23 CALL words and 3 inked frames with clean copies, transcribed with Metal on the runner's paravirtual GPU. The artifact `showtell-macos-arm64` holds `showtell_0.1.0_aarch64.dmg` (7.1 MB) and `showtell-macos-arm64.app.zip`.
+- Release build, the workspace tests, a bundled `showtell.app` with `showtell-sck` inside, ad-hoc signature, and `codesign --verify --deep --strict`.
+- `showtell validate` on both fixture bundles, and `showtell import` of `fixtures/video/demo.mp4`.
+- An earlier 14 s capture by `showtell record --meeting --demo-annotations` (run 50034022682). Video, mic and system tracks started at +0.000 s and spanned 14.43, 14.76 and 14.42 s of 14.45 s. The system track holds the fixture call that `afplay` played on the runner. That run's bundle had silent audio because of a processing bug (below). Reprocessing the same capture here with the fix gave 47 YOU and 23 CALL words, three frames with clean copies and `overlay: excluded`.
 
 **Problems found on the runner and fixed.**
 - `macos-14` is rejected ("The configuration 'macos-14-arm64-us-xl' is not supported"). The job uses `macos-15`. See `build-review/macos/runner-probe.txt`.
@@ -29,8 +29,8 @@ Branch `build/macos`. Goal: a Mac build that records the display, your voice and
 - After that change, processing compared a wall-clock video start with a file-relative audio start and trimmed all audio away. The fix adds the epoch, and `tests/sck_fifo_capture.rs` now asserts audible audio from the start.
 
 **Local checks on Linux** (rerun them with these commands):
-- `cargo test --release --workspace`: 32 tests pass and 1 is ignored. `cargo test --release -p agentrec-media --test sck_fifo_capture -- --include-ignored` also runs the processing test, which needs the model.
-- `tests/fake-sck.py` speaks `agentrec-sck`'s contract. It runs the FIFO plumbing, stop order and processing with inked frames under Linux ffmpeg 7.1.
+- `cargo test --release --workspace`: 32 tests pass and 1 is ignored. `cargo test --release -p showtell-media --test sck_fifo_capture -- --include-ignored` also runs the processing test, which needs the model.
+- `tests/fake-sck.py` speaks `showtell-sck`'s contract. It runs the FIFO plumbing, stop order and processing with inked frames under Linux ffmpeg 7.1.
 - `scripts/check-e2e.sh walkthrough` and `meeting` on `:12` pass (31 and 33 checks, live median 2251 ms). See `build-review/macos/linux-e2e-*.txt`. A test pins the X11 ffmpeg arguments to their previous value.
 
 **Untested on real hardware.**
@@ -52,7 +52,7 @@ Branch `build/macos`. Goal: a Mac build that records the display, your voice and
 - **Control panel.** GTK published a 200 px minimum and maximum when resizing was disabled. Explicit matching size hints now give a 760×64 capsule and 960×120 caption window. Keyboard focus during countdown lets Escape cancel and leaves Escape available for drawing. The transcriber status comes from recorder events. Live and system audio switches control the actual inputs. The Transcript card holds the layout switch. This build has no separate Settings window.
 - **Review.** I played both recorded videos with captions, selected Annotations and Frames, and used Copy for agent. The clipboard contained the Claude Code prompt and each bundle's absolute README path. See `solo-copy.txt` and `duplex-copy.txt`. Clicking a frame pauses there. Overlapping speech no longer duplicates annotation tags. Timing before a pause stays fixed on resume. The error dialog distinguishes restarting a capture from rerunning saved processing.
 - **Visual comparison.** I compared the actual windows to mockups A to E and the Jev and Treg references. The app uses the supplied JT-1 artwork, including its recording animation, and the desktop icon set. The header controls, font sizes, meters, tool icons, captions and annotation chips now follow the shared styles. Setup reflows at 960×640. The X11 overlays stay opaque on this desktop. Mockup F describes future integrations.
-- **Verification.** All 19 tests passed under `cargo test --release --workspace`. The release build at `0668935` passed all three end-to-end checks on repeat. Each bundle passed `agentrec validate` with eight annotations and four frames. The logs and captures are in `solo/`, `duplex/` and `silent/` under the evidence directory. Recordings used temporary libraries under `/tmp/astra/`. Regenerate the offline report with `python3 scripts/make-report.py`. The decision log is `build-review/astra/decisions.tsv`.
+- **Verification.** All 19 tests passed under `cargo test --release --workspace`. The release build at `0668935` passed all three end-to-end checks on repeat. Each bundle passed `showtell validate` with eight annotations and four frames. The logs and captures are in `solo/`, `duplex/` and `silent/` under the evidence directory. Recordings used temporary libraries under `/tmp/astra/`. Regenerate the offline report with `python3 scripts/make-report.py`. The decision log is `build-review/astra/decisions.tsv`.
 
 ## Summary
 
@@ -67,9 +67,9 @@ cd /workspace/repos/agent-screen-recorder-wt/build
 ./scripts/run-linux.sh
 ```
 
-The script builds the release binaries on first run, which takes about 2 minutes. It links `agentrec` into `~/.local/bin` and copies the two fixture bundles into `~/Recordings/agentrec`. Then it opens the panel on `$DISPLAY` (default `:12`). The Parakeet model (740 MB) is already in `~/.local/share/agentrec/models/`. Recording and transcription run locally. Bundles stay in `~/Recordings/agentrec`.
+The script builds the release binaries on first run, which takes about 2 minutes. It links `showtell` into `~/.local/bin` and copies the two fixture bundles into `~/Recordings/showtell`. Then it opens the panel on `$DISPLAY` (default `:12`). The Parakeet model (740 MB) is already in `~/.local/share/showtell/models/`. Recording and transcription run locally. Bundles stay in `~/Recordings/showtell`.
 
-- `AGENTREC_FAKE_MIC=fixtures/audio/narration.wav ./scripts/run-linux.sh` uses the narration as the mic, paced in real time. This machine's real mic is a silent null source.
+- `SHOWTELL_FAKE_MIC=fixtures/audio/narration.wav ./scripts/run-linux.sh` uses the narration as the mic, paced in real time. This machine's real mic is a silent null source.
 - `./scripts/play-fixture-call.sh` plays the two-voice call into `speakers`, as a meeting app would. Run it in a second terminal for Meeting mode.
 
 ### Things to try
@@ -78,28 +78,28 @@ The script builds the release binaries on first run, which takes about 2 minutes
 2. **Meeting.** Pick the Meeting card, start, and run `./scripts/play-fixture-call.sh`. CALL lines appear in the overlay on the right within a few seconds.
 3. **Review.** Play the video with captions. Click transcript rows to seek, and use the timeline and tabs. Then use **Copy for agent** and run `xclip -selection clipboard -o`.
 4. **CLI**
-   - `agentrec validate ~/Recordings/agentrec/<bundle>`
-   - `agentrec process ~/Recordings/agentrec/.work/<id>` reruns processing on a kept capture.
-   - `agentrec import fixtures/video/demo.mp4 --transcript fixtures/transcripts/demo.srt`
-   - `agentrec attach <bundle> fixtures/transcripts/call-2spk.zoom.vtt`
-   - `agentrec toggle|draw|pause|mark|overlay|panel`
-5. **Automated end-to-end check.** Close any running agentrec window and quit the app first. Each check launches its own app and writes `build-review/e2e-<mode>-evidence.txt`.
+   - `showtell validate ~/Recordings/showtell/<bundle>`
+   - `showtell process ~/Recordings/showtell/.work/<id>` reruns processing on a kept capture.
+   - `showtell import fixtures/video/demo.mp4 --transcript fixtures/transcripts/demo.srt`
+   - `showtell attach <bundle> fixtures/transcripts/call-2spk.zoom.vtt`
+   - `showtell toggle|draw|pause|mark|overlay|panel`
+5. **Automated end-to-end check.** Close any running showtell window and quit the app first. Each check launches its own app and writes `build-review/e2e-<mode>-evidence.txt`.
    - `scripts/check-e2e.sh walkthrough`
    - `scripts/check-e2e.sh meeting`
-   - `AGENTREC_FAKE_MIC= scripts/check-e2e.sh meeting`, which plays the call only, with the real silent mic
+   - `SHOWTELL_FAKE_MIC= scripts/check-e2e.sh meeting`, which plays the call only, with the real silent mic
 
 ## Milestones and evidence
 
 | # | Result | Evidence |
 |---|---|---|
-| B1 Core types, generated schema, validate, README writer, fixture bundles | **Pass** | `cargo test -p agentrec-core -p agentrec-cli`: 14 passed. `agentrec validate` passes `fixtures/bundles/walkthrough.agentrec` (5 annotations, 6 frames, 58 words) and `meeting.agentrec` (4 annotations, 5 frames, 55 words). A deliberately broken copy exits 1 with 4 errors. See `build-review/b1-b2-evidence.txt` |
-| B2 Importers, alignment, captions, import, attach | **Pass, with one caveat** | Golden tests for Zoom VTT, Teams VTT, SRT and timestamped text. Alignment finds +1820 ms for the three cue formats and +1760 ms for timestamped text, against a known +1800 ms. `agentrec import fixtures/video/demo.mp4 --transcript fixtures/transcripts/demo.srt` makes a bundle that validates. `agentrec attach` with the Zoom VTT names Priya and Sam. The caveat is that alignment adds a fixed 200 ms lead correction (`ONDEVICE_WORD_LEAD_MS`), because Parakeet's word starts run about 220 ms early on this espeak fixture. It is fitted to one synthetic fixture |
+| B1 Core types, generated schema, validate, README writer, fixture bundles | **Pass** | `cargo test -p showtell-core -p showtell-cli`: 14 passed. `showtell validate` passes `fixtures/bundles/walkthrough.showtell` (5 annotations, 6 frames, 58 words) and `meeting.showtell` (4 annotations, 5 frames, 55 words). A deliberately broken copy exits 1 with 4 errors. See `build-review/b1-b2-evidence.txt` |
+| B2 Importers, alignment, captions, import, attach | **Pass, with one caveat** | Golden tests for Zoom VTT, Teams VTT, SRT and timestamped text. Alignment finds +1820 ms for the three cue formats and +1760 ms for timestamped text, against a known +1800 ms. `showtell import fixtures/video/demo.mp4 --transcript fixtures/transcripts/demo.srt` makes a bundle that validates. `showtell attach` with the Zoom VTT names Priya and Sam. The caveat is that alignment adds a fixed 200 ms lead correction (`ONDEVICE_WORD_LEAD_MS`), because Parakeet's word starts run about 220 ms early on this espeak fixture. It is fitted to one synthetic fixture |
 | B3 Control panel: Idle, Library, Processing, Review, Copy for agent | **Pass** | See the before and after captures in `build-review/astra/`. The clipboard matched the selected bundle after playback in each mode. |
 | B4 Recording: separate tracks, countdown, pause/resume, stop | **Pass** | Walkthrough recorded 23.168 s (17 ms difference), with 56 mic words. Meeting with narration recorded 33.100 s (13 ms difference), with 53 mic words and 64 CALL words. Meeting with a silent mic recorded 33.249 s (9 ms difference), with 0 mic words and 64 CALL words. |
 | B5 Final transcription, merge/dedupe, frames, full bundle in Review | **Pass** | Three validated bundles with captions, separate Meeting tracks, marks and a contact sheet. See the release run logs in `build-review/astra/`. |
 | B6 Draw mode: freeze-and-mark, tools, colours, undo, clear, marks | **Pass** | The draw surface began at (0,0) and covered 1920×1200. The end-to-end checks verified all six drawing positions, clear times, both marks and the matching frames. |
 | B7 Meeting mode: live pass, overlay, meters, "No call audio" | **Median met target** | Across five stall-free Meeting runs with the revised decoder, the median per run ranged from 1.764 to 2.372 s against the 3 s target. The 90th percentile ranged from 2.929 to 3.414 s. The longest sample took 4.534 s. The five logs contain 377 committed words. Three earlier runs contribute timing data only. The last two used the final build. See `duplex/e2e-meeting-active.png` and `silent/e2e-meeting-resume.png` in the review directory. |
-| B8 Global shortcuts (XGrabKey) and CLI control over a socket | **Pass** | `xdotool key ctrl+alt+shift+space` started a recording in all three runs, and stopped it in the final run. `agentrec panel`, `agentrec mark` and `agentrec pause` answered `ok` over the socket |
+| B8 Global shortcuts (XGrabKey) and CLI control over a socket | **Pass** | `xdotool key ctrl+alt+shift+space` started a recording in all three runs, and stopped it in the final run. `showtell panel`, `showtell mark` and `showtell pause` answered `ok` over the socket |
 | B9 These notes | **Pass** | This file and the offline report at `reports/build.html`. |
 
 ## What does not work, or was not checked
@@ -110,13 +110,13 @@ The script builds the release binaries on first run, which takes about 2 minutes
 - **X11 capture.** The image freezes while drawing. The desktop recording includes visible controls and the transcript overlay. The manifest reports `overlay: burned`.
 - **Pending features** include the processing queue, Window and Region capture, the tray item, the consent reminder and shortcut rebinding. Retry runs processing again from `session.json` when a saved capture exists.
 - **First build choices** include ffmpeg subprocess capture, opaque floating windows, `WEBKIT_DISABLE_DMABUF_RENDERER=1` and a local media server.
-- **Other differences from the spec.** The UI uses JavaScript modules. The recorder state machine lives in `crates/agentrec-media/src/recorder.rs`. Alignment includes a 200 ms lead correction fitted to the espeak fixture (B2).
+- **Other differences from the spec.** The UI uses JavaScript modules. The recorder state machine lives in `crates/showtell-media/src/recorder.rs`. Alignment includes a 200 ms lead correction fitted to the espeak fixture (B2).
 
 ## Layout
 
-- `crates/agentrec-core` holds the types, generated schema (`schema/*.json`), validator, importers, alignment, attach, key frames, README and captions writers, and bundle IO.
-- `crates/agentrec-media` holds ffmpeg capture, transcription (transcribe-cpp), the live pass, the processing pipeline, the media importer and the recorder state machine.
-- `crates/agentrec-cli` builds the `agentrec` binary.
+- `crates/showtell-core` holds the types, generated schema (`schema/*.json`), validator, importers, alignment, attach, key frames, README and captions writers, and bundle IO.
+- `crates/showtell-media` holds ffmpeg capture, transcription (transcribe-cpp), the live pass, the processing pipeline, the media importer and the recorder state machine.
+- `crates/showtell-cli` builds the `showtell` binary.
 - `app/src-tauri` is the Tauri 2 shell: commands, windows, hotkeys and the socket. `app/ui` is the panel, capsule, overlay and draw surface, styled with `system.css` from the mockups.
 - `fixtures/` holds the test data. `scripts/make-fixtures.sh` regenerates it.
 - `scripts/` holds `run-linux.sh`, `play-fixture-call.sh` and `check-e2e.sh`.

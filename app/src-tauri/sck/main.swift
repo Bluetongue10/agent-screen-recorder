@@ -1,14 +1,14 @@
-// agentrec-sck: the macOS capture source for agentrec.
+// showtell-sck: the macOS capture source for showtell.
 //
-//   agentrec-sck info [--exclude-pid PID]     JSON with permissions, microphone, displays and windows
-//   agentrec-sck request [--exclude-pid PID]  ask for Screen Recording and Microphone access, then print info
-//   agentrec-sck capture (--display ID | --window ID) --width W --height H --fps N --start-us T0
+//   showtell-sck info [--exclude-pid PID]     JSON with permissions, microphone, displays and windows
+//   showtell-sck request [--exclude-pid PID]  ask for Screen Recording and Microphone access, then print info
+//   showtell-sck capture (--display ID | --window ID) --width W --height H --fps N --start-us T0
 //                        --video FIFO [--mic FIFO] [--system FIFO] [--exclude-pid PID]
 //
 // capture writes raw NV12 frames at a constant rate starting at wall time T0, and
 // 48 kHz mono s16le audio placed by sample position from T0. ffmpeg reads each FIFO
 // with -itsoffset T0, so every track lands on the same wall clock as the rest of
-// agentrec. Closing stdin stops the capture; the tracks are padded to that moment.
+// showtell. Closing stdin stops the capture; the tracks are padded to that moment.
 
 import AVFoundation
 import AppKit
@@ -21,7 +21,7 @@ setvbuf(stdout, nil, _IOLBF, 0)
 signal(SIGPIPE, SIG_IGN)
 
 func log(_ msg: String) {
-    FileHandle.standardError.write(("agentrec-sck: " + msg + "\n").data(using: .utf8)!)
+    FileHandle.standardError.write(("showtell-sck: " + msg + "\n").data(using: .utf8)!)
 }
 
 func fail(_ msg: String, code: Int32 = 1) -> Never {
@@ -96,7 +96,7 @@ func scaleForFrame(_ frame: CGRect, geoms: [DisplayGeom]) -> Double {
 }
 
 let excludedBundles: Set<String> = [
-    "dev.agentrec.app",
+    "dev.showtell.app",
     "com.apple.dock",
     "com.apple.WindowManager",
     "com.apple.controlcenter",
@@ -126,7 +126,7 @@ func shareableWindows(geoms: [DisplayGeom], excludePid: Int32?) -> [[String: Any
                 if excludedBundles.contains(app.bundleIdentifier) { continue }
                 let appName = app.applicationName.trimmingCharacters(in: .whitespacesAndNewlines)
                 let lowerApp = appName.lowercased()
-                if lowerApp == "agentrec" || lowerApp == "agentrec-app" { continue }
+                if lowerApp == "showtell" || lowerApp == "showtell-app" { continue }
                 let title = (w.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 if title.isEmpty { continue }
                 let scale = scaleForFrame(w.frame, geoms: geoms)
@@ -261,7 +261,7 @@ final class AudioSink {
 
     init(path: String, label: String, t0: Double) {
         self.t0 = t0
-        queue = DispatchQueue(label: "agentrec.\(label)")
+        queue = DispatchQueue(label: "showtell.\(label)")
         queue.async { self.fd = openFifo(path) }
         let t = DispatchSource.makeTimerSource(queue: queue)
         t.schedule(deadline: .now() + 0.1, repeating: 0.1)
@@ -457,14 +457,14 @@ func capture(_ args: [String]) {
     let t0 = startUs / 1e6
     let excludePid = arg("exclude-pid", args).flatMap { Int32($0) }
     if !CGPreflightScreenCaptureAccess() {
-        fail("Screen Recording permission is off for agentrec. Turn it on in System Settings > Privacy & Security > Screen Recording, then restart agentrec.")
+        fail("Screen Recording permission is off for showtell. Turn it on in System Settings > Privacy & Security > Screen Recording, then restart showtell.")
     }
 
     let cap = Capture()
     var session: AVCaptureSession?
     if let micPath = arg("mic", args) {
         if !requestMic() {
-            fail("Microphone permission is off for agentrec. Turn it on in System Settings > Privacy & Security > Microphone.")
+            fail("Microphone permission is off for showtell. Turn it on in System Settings > Privacy & Security > Microphone.")
         }
         guard let dev = AVCaptureDevice.default(for: .audio) else { fail("no microphone found") }
         let s = AVCaptureSession()
@@ -479,7 +479,7 @@ func capture(_ args: [String]) {
             AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
             AVLinearPCMIsNonInterleaved: false,
         ]
-        out.setSampleBufferDelegate(cap, queue: DispatchQueue(label: "agentrec.mic.in"))
+        out.setSampleBufferDelegate(cap, queue: DispatchQueue(label: "showtell.mic.in"))
         s.addOutput(out)
         cap.mic = AudioSink(path: micPath, label: "mic", t0: t0)
         session = s
@@ -531,9 +531,9 @@ func capture(_ args: [String]) {
                 cfg.excludesCurrentProcessAudio = true
             }
             let s = SCStream(filter: filter, configuration: cfg, delegate: cap)
-            try s.addStreamOutput(cap, type: .screen, sampleHandlerQueue: DispatchQueue(label: "agentrec.screen"))
+            try s.addStreamOutput(cap, type: .screen, sampleHandlerQueue: DispatchQueue(label: "showtell.screen"))
             if systemPath != nil {
-                try s.addStreamOutput(cap, type: .audio, sampleHandlerQueue: DispatchQueue(label: "agentrec.system.in"))
+                try s.addStreamOutput(cap, type: .audio, sampleHandlerQueue: DispatchQueue(label: "showtell.system.in"))
             }
             try await s.startCapture()
             stream = s
@@ -569,5 +569,5 @@ case "request":
 case "capture":
     capture(rest)
 default:
-    fail("usage: agentrec-sck info [--exclude-pid PID] | request [--exclude-pid PID] | capture (--display ID | --window ID) --width W --height H --fps N --start-us T0 --video FIFO [--mic FIFO] [--system FIFO] [--exclude-pid PID]")
+    fail("usage: showtell-sck info [--exclude-pid PID] | request [--exclude-pid PID] | capture (--display ID | --window ID) --width W --height H --fps N --start-us T0 --video FIFO [--mic FIFO] [--system FIFO] [--exclude-pid PID]")
 }

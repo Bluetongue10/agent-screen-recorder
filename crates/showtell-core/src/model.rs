@@ -1,0 +1,436 @@
+//! The bundle model: `manifest.json` and `transcript.json` as typed Rust.
+//! The JSON Schema is generated from these types (`showtell schema`).
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+pub const BUNDLE_SCHEMA: &str = "showtell.bundle/v1";
+pub const TRANSCRIPT_SCHEMA: &str = "showtell.transcript/v1";
+
+/// Integer milliseconds from the first video frame.
+pub type Ms = u64;
+/// Integer pixels in the video frame, origin top left.
+pub type Px = i32;
+/// `[x, y, w, h]` in video pixels.
+pub type BBox = [Px; 4];
+pub type Point = [Px; 2];
+/// `[x, y, dt_ms]`, `dt_ms` relative to the annotation's `t_start`.
+pub type InkPoint = [i64; 3];
+
+/// Unknown fields that readers must preserve so additive changes stay v1.
+pub type Extra = Map<String, Value>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    Walkthrough,
+    Meeting,
+    Import,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Manifest {
+    pub schema: String,
+    pub id: String,
+    pub title: String,
+    pub created_at: String,
+    pub duration_ms: Ms,
+    pub mode: Mode,
+    pub recorder: Recorder,
+    pub video: Video,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<Source>,
+    pub audio: Audio,
+    pub transcript: TranscriptRef,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captions: Option<String>,
+    #[serde(default)]
+    pub imports: Vec<Import>,
+    #[serde(default)]
+    pub pauses: Vec<Pause>,
+    #[serde(default)]
+    pub annotations: Vec<Annotation>,
+    #[serde(default)]
+    pub frames: Vec<Frame>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_sheet: Option<String>,
+    pub readme: String,
+    #[serde(flatten)]
+    #[schemars(skip)]
+    pub extra: Extra,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Recorder {
+    pub version: String,
+    pub os: String,
+    pub capture: String,
+    #[serde(flatten)]
+    #[schemars(skip)]
+    pub extra: Extra,
+}
+
+/// How showtell's own windows and annotations relate to the video.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Overlay {
+    // showtell's windows and the annotations are not in the video.
+    Excluded,
+    // The capture recorded showtell's windows, drawings included, as they were on screen.
+    Burned,
+    // showtell's windows are not in the video. Processing drew the annotations onto it.
+    Composited,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Video {
+    pub file: String,
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub overlay: Overlay,
+    /// `mov_text` when the mp4 carries a soft subtitle track.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtitles: Option<String>,
+    #[serde(flatten)]
+    #[schemars(skip)]
+    pub extra: Extra,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceKind {
+    Display,
+    Window,
+    Region,
+    File,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Source {
+    pub kind: SourceKind,
+    pub name: String,
+    pub width_px: u32,
+    pub height_px: u32,
+    /// Platform-specific display or window ID (e.g. macOS display/window ID, X11 monitor name or window hex ID).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// Owning application name when `kind` is `window`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+    /// Window title when `kind` is `window`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct Audio {
+    #[serde(default)]
+    pub tracks: Vec<AudioTrack>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TrackId {
+    /// The user's microphone. Speaker `you`.
+    Mic,
+    /// System audio (the call). Speaker `call` unless an import names it.
+    System,
+    /// Words that came from an imported transcript file.
+    Import,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AudioTrack {
+    pub id: TrackId,
+    pub file: String,
+    pub device: String,
+    pub sample_rate: u32,
+    pub channels: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Granularity {
+    Word,
+    Segment,
+    Cue,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct TranscriptRef {
+    pub file: String,
+    pub language: String,
+    pub granularity: Granularity,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Confidence {
+    High,
+    Low,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Import {
+    /// Path inside the bundle, under `imports/`. The original file, unchanged.
+    pub file: String,
+    /// `vtt-zoom`, `vtt-teams`, `vtt`, `srt`, `text`, `showtell-json`.
+    pub format: String,
+    /// Add to an imported cue time to get bundle time.
+    pub offset_ms: i64,
+    pub matched_words: u32,
+    pub confidence: Confidence,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Pause {
+    /// Bundle time where the pause was cut out.
+    pub t: Ms,
+    pub duration_ms: Ms,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum InkStyle {
+    Pen,
+    Highlighter,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SpotShape {
+    Rect,
+    Ellipse,
+}
+
+/// Fields shared by every drawn annotation.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Stroke {
+    pub id: String,
+    pub t_start: Ms,
+    pub t_end: Ms,
+    /// `null` means the mark stayed until the end.
+    pub t_cleared: Option<Ms>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    pub bbox: BBox,
+}
+
+/// A tagged union by `kind`. The user picks a tool, so the record names the tool.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Annotation {
+    Ink {
+        #[serde(flatten)]
+        stroke: Stroke,
+        style: InkStyle,
+        width: u32,
+        points: Vec<InkPoint>,
+    },
+    Box {
+        #[serde(flatten)]
+        stroke: Stroke,
+    },
+    Arrow {
+        #[serde(flatten)]
+        stroke: Stroke,
+        from: Point,
+        to: Point,
+    },
+    Spotlight {
+        #[serde(flatten)]
+        stroke: Stroke,
+        shape: SpotShape,
+    },
+    /// A moment marked with the M chord. `at` is set only when placed with the pointer.
+    Mark {
+        id: String,
+        t: Ms,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<Point>,
+    },
+}
+
+impl Annotation {
+    pub fn id(&self) -> &str {
+        match self {
+            Annotation::Mark { id, .. } => id,
+            Annotation::Ink { stroke, .. }
+            | Annotation::Box { stroke }
+            | Annotation::Arrow { stroke, .. }
+            | Annotation::Spotlight { stroke, .. } => &stroke.id,
+        }
+    }
+
+    /// The moment the annotation is complete: `t_end` for drawings, `t` for marks.
+    pub fn t(&self) -> Ms {
+        match self {
+            Annotation::Mark { t, .. } => *t,
+            Annotation::Ink { stroke, .. }
+            | Annotation::Box { stroke }
+            | Annotation::Arrow { stroke, .. }
+            | Annotation::Spotlight { stroke, .. } => stroke.t_end,
+        }
+    }
+
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Annotation::Ink { .. } => "ink",
+            Annotation::Box { .. } => "box",
+            Annotation::Arrow { .. } => "arrow",
+            Annotation::Spotlight { .. } => "spotlight",
+            Annotation::Mark { .. } => "mark",
+        }
+    }
+
+    pub fn stroke(&self) -> Option<&Stroke> {
+        match self {
+            Annotation::Mark { .. } => None,
+            Annotation::Ink { stroke, .. }
+            | Annotation::Box { stroke }
+            | Annotation::Arrow { stroke, .. }
+            | Annotation::Spotlight { stroke, .. } => Some(stroke),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FrameReason {
+    Annotation,
+    Mark,
+    SpeechCue,
+    SceneChange,
+    Start,
+    End,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Frame {
+    pub id: String,
+    pub t: Ms,
+    pub reason: FrameReason,
+    #[serde(default)]
+    pub annotations: Vec<String>,
+    pub file: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clean_file: Option<String>,
+    /// Inclusive index range into `transcript.json` `words`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<[u32; 2]>,
+}
+
+// ---------------------------------------------------------------- transcript
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SpeakerSource {
+    Mic,
+    System,
+    Import,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Speaker {
+    /// Stable id: `you`, `call`, or a slug of an imported name such as `priya`.
+    pub id: String,
+    pub label: String,
+    pub source: SpeakerSource,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Origin {
+    OnDevice,
+    Import,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UsedFor {
+    /// On-device words exist, so the import only supplies speaker names.
+    Speakers,
+    /// The import is the only transcript.
+    Text,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct TranscriptTrack {
+    pub id: TrackId,
+    pub origin: Origin,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub used_for: Option<UsedFor>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Segment {
+    pub start_ms: Ms,
+    pub end_ms: Ms,
+    pub track: TrackId,
+    pub speaker: String,
+    pub text: String,
+    /// Inclusive index range into `words`. Absent when `granularity` is not `word`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<[u32; 2]>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Word {
+    pub start_ms: Ms,
+    pub end_ms: Ms,
+    pub text: String,
+    /// A confidence hint from the engine, not a calibrated probability.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<f32>,
+    pub track: TrackId,
+    pub speaker: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Transcript {
+    pub schema: String,
+    pub language: String,
+    pub granularity: Granularity,
+    #[serde(default)]
+    pub speakers: Vec<Speaker>,
+    #[serde(default)]
+    pub tracks: Vec<TranscriptTrack>,
+    #[serde(default)]
+    pub segments: Vec<Segment>,
+    #[serde(default)]
+    pub words: Vec<Word>,
+    #[serde(flatten)]
+    #[schemars(skip)]
+    pub extra: Extra,
+}
+
+impl Transcript {
+    pub fn empty(language: &str) -> Self {
+        Transcript {
+            schema: TRANSCRIPT_SCHEMA.into(),
+            language: language.into(),
+            granularity: Granularity::Word,
+            speakers: vec![],
+            tracks: vec![],
+            segments: vec![],
+            words: vec![],
+            extra: Extra::new(),
+        }
+    }
+
+    pub fn speaker_label<'a>(&'a self, id: &'a str) -> &'a str {
+        self.speakers.iter().find(|s| s.id == id).map(|s| s.label.as_str()).unwrap_or(id)
+    }
+}
